@@ -130,3 +130,14 @@ The first route buys missing materials. Each `--via` names an intermediate to ma
 Missing materials are costed in whole observed packages. A cached Auctionator merchant price suggests a vendor to check. Add a timestamped `[craft.merchant."i:…"]` observation with the actual package price, size and stock to include that option. The example config shows the fields. An untimed cache entry alone lacks the information needed to price a whole purchase. Select `merchant_cache_hash` when several Auctionator exports exist.
 
 JSON includes the material bill, exact lots, estimated sale proceeds, personal-use comparison where available, capital required, source hashes, timestamps and reasons a route is blocked. Use `--as-of` for a historical replay. Each route is an independent scenario for a single character.
+
+## Holdings and manual mail
+
+`holdings` shows cash, the NPC value of identifiable eligible bag stacks, and a conditional local-sale scenario. The cash-plus-bags interval covers priced units only. The JSON includes counts of omitted units by reason and holdings with missing AH evidence. A scenario can include protected personal materials when valuing the account. An actual disposition requires an explicit release.
+
+```sh
+forever-economy --config config.toml holdings --format json
+forever-economy --config config.toml mail-queue
+```
+
+Configure the Syndicator realm, native market scopes, estimated postage per attachment and posting fees under `[holdings]`. Optional tables map each item to its recipient, per-owner surplus release limits and per-sender protected cash. The mail report identifies possible transfers to review before surplus is confirmed. It selects the fewest observed stacks needed for confirmed transfers, names slots in JSON, and deducts postage from each sender's remaining allowance. Verify travel and recipient needs before making a trip.

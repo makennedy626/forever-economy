@@ -56,3 +56,20 @@ commission_bps = 500
 # stack = 2
 # buyout = 9
 # available = 4
+
+[holdings]
+scope = "test-Horde"
+local_scope = "Test-Horde"
+realm = "Test"
+postage_per_attachment = 30
+deposit_per_lot = 5
+lost_posts = 1
+commission_bps = 500
+
+# Optional synthetic instructions. All observed holdings start protected.
+# [holdings.mail_to]
+# "i:100" = "Second-Test"
+# [holdings.release."First-Test"]
+# "i:100" = 2
+# [holdings.cash_reserves]
+# First-Test = 150

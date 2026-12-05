@@ -9,7 +9,7 @@ from typing import Any
 from .fields import epoch_seconds, integer
 from .ledger import roi_percent
 from .lua import DataError, assignments
-from .market import BASE_ITEM, market_snapshot, plain_variant, sale_terms
+from .market import BASE_ITEM, local_evidence, plain_variant, sale_terms
 from .recipes import recipe_book
 
 MAX_UNITS = 1000
@@ -211,26 +211,8 @@ def craft_cost(
             limits["speculative_limit"] - limits["speculative_outstanding"],
         ),
     )
-    snapshots = {}
-    issues = {}
-    for ds, scope, age in (
-        ("Journal tracking", policy["scope"], limits["scan_max_age"]),
-        ("Journal scan", policy["scope"], limits["scan_max_age"]),
-        ("AUCTIONDB_NON_COMMODITY_DATA", policy["local_scope"], limits["local_max_age"]),
-        ("AUCTIONDB_NON_COMMODITY_SCAN_STAT", policy["local_scope"], limits["local_max_age"]),
-        ("AUCTIONDB_NON_COMMODITY_HISTORICAL", policy["local_scope"], limits["history_max_age"]),
-    ):
-        try:
-            s = market_snapshot(db, ds, scope, as_of, age)
-            snapshots[ds] = s["id"]
-            result["sources"][ds] = {
-                "hash": s["import_hash"],
-                "scope": scope,
-                "epoch": s["epoch"],
-                "expires_at": s["epoch"] + age,
-            }
-        except DataError as exc:
-            issues[ds] = str(exc)
+    snapshots, sources, issues = local_evidence(db, policy, limits, as_of)
+    result["sources"].update(sources)
 
     def meta(item: str) -> sqlite3.Row | None:
         return db.execute(

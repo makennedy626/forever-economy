@@ -93,3 +93,31 @@ def plain_variant(link: str | None, item: int) -> bool:
         v in ("", "0") or index in (9, 10) and v.isascii() and v.isdigit()
         for index, v in enumerate(parts[2:], 2)
     )
+
+
+def local_evidence(
+    db: sqlite3.Connection, policy: dict[str, Any], limits: dict[str, int], as_of: int
+) -> tuple[dict[str, int], dict[str, dict[str, Any]], dict[str, str]]:
+    sources: dict[str, dict[str, Any]] = {}
+    snapshots = {}
+    issues = {}
+    for ds, scope, age in (
+        ("Journal tracking", policy["scope"], limits["scan_max_age"]),
+        ("Journal scan", policy["scope"], limits["scan_max_age"]),
+        ("AUCTIONDB_NON_COMMODITY_DATA", policy["local_scope"], limits["local_max_age"]),
+        ("AUCTIONDB_NON_COMMODITY_SCAN_STAT", policy["local_scope"], limits["local_max_age"]),
+        ("AUCTIONDB_NON_COMMODITY_HISTORICAL", policy["local_scope"], limits["history_max_age"]),
+    ):
+        try:
+            s = market_snapshot(db, ds, scope, as_of, age)
+            snapshots[ds] = s["id"]
+            sources[ds] = {
+                "hash": s["import_hash"],
+                "scope": scope,
+                "epoch": s["epoch"],
+                "expires_at": s["epoch"] + age,
+            }
+        except DataError as exc:
+            issues[ds] = str(exc)
+
+    return snapshots, sources, issues

@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import sqlite3
 import sys
 import time
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .craft_cost import craft_cost
+from .holdings import holdings
 from .ingest import import_file, source_for
 from .lots import observed_lots
 from .lua import DataError
@@ -64,6 +66,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     cost.add_argument("--as-of", type=int)
     cost.add_argument("--budget", type=int)
     cost.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    for name in ("holdings", "mail-queue"):
+        sub = subs.add_parser(
+            name, help="Review eligible bag value and configured surplus transfers"
+        )
+        sub.add_argument("--as-of", type=int)
+        sub.add_argument("--inventory-hash")
+        sub.add_argument("--cache-hash")
+        sub.add_argument("--format", choices=("markdown", "json"), default="markdown")
     for name in ("account", "ledger", "status", "report", "inventory"):
         sub = subs.add_parser(name)
         sub.add_argument("--format", choices=("json", "markdown"), default="markdown")
@@ -98,6 +108,72 @@ def main(argv: Sequence[str] | None = None) -> int:
                         print(f"{export.name}: {exc}", file=sys.stderr)
                 return int(failed)
             db.execute("BEGIN")
+            if args.command in ("holdings", "mail-queue"):
+                view = holdings(
+                    db,
+                    config.get("holdings", {}),
+                    int(time.time()) if args.as_of is None else args.as_of,
+                    args.inventory_hash,
+                    args.cache_hash,
+                )
+                if args.command == "mail-queue":
+                    view = {
+                        k: view[k]
+                        for k in (
+                            "as_of",
+                            "scope",
+                            "mail_queue",
+                            "mail_review",
+                            "postage",
+                            "sources",
+                            "assumptions",
+                            "recheck",
+                            "issues",
+                        )
+                    }
+                if args.format == "json":
+                    print(json.dumps(view, indent=2, sort_keys=True))
+                else:
+                    print(
+                        "# "
+                        + ("Holdings" if args.command == "holdings" else "Manual mail queue")
+                        + "\n"
+                    )
+                    if "positions" in view:
+                        print(
+                            f"Cash {view['cash']}c. NPC value of priced bags {view['bag_vendor_value']}c. Conditional sale value {view['bag_scenario_value']}c.\n"
+                        )
+                        print(
+                            "\n".join(
+                                md_table(
+                                    ["Owner", "Item", "Units", "NPC (c)", "AH net (c)", "Decision"],
+                                    [
+                                        [
+                                            r["owner"],
+                                            r["name"],
+                                            r["units"],
+                                            r["vendor"],
+                                            r["ah"]["net"] if r["ah"] else None,
+                                            r["decision"],
+                                        ]
+                                        for r in view["positions"]
+                                    ],
+                                )
+                            )
+                        )
+                    print(
+                        f"Confirmed surplus transfers {len(view['mail_queue'])}. Estimated postage {view['postage']}c.\n"
+                    )
+                    for r in view["mail_queue"]:
+                        print(
+                            f"- {r['owner']} mails {r['units']} × {r['name']} to {r['recipient']} for {r['postage']}c."
+                        )
+                    for r in view["mail_review"]:
+                        print(
+                            f"- {r['owner']} holds {r['units']} × {r['name']}. Confirm surplus before mailing to {r['recipient']}."
+                        )
+                    print("\n" + view["recheck"])
+                return 0
             if args.command == "craft-cost":
                 plan = craft_cost(
                     db,
@@ -269,6 +345,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                     (a["snapshot"],),
                 )
                 if args.format == "json":
+                    for entry in items:
+                        for key in ("variant", "link"):
+                            if entry[key]:
+                                entry[key] = re.sub(
+                                    r"Player-[0-9]+-[0-9A-Fa-f]+", "[creator withheld]", entry[key]
+                                )
                     print(json.dumps(items, indent=2, sort_keys=True))
                 else:
                     print(
