@@ -9,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from .craft_cost import craft_cost
 from .ingest import import_file, source_for
 from .lots import observed_lots
 from .lua import DataError
@@ -50,6 +51,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     crafts.add_argument("--crafter", required=True, help="TSM character name")
     crafts.add_argument("--recipe-hash", help="select one untimed TSM export")
     crafts.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    cost = subs.add_parser(
+        "craft-cost", help="Compare the cash and economic cost of a learned craft"
+    )
+    cost.add_argument("craft", help="TSM craft string")
+    cost.add_argument("--batches", type=int, default=1)
+    cost.add_argument(
+        "--via", action="append", default=[], help="craft this intermediate on the comparison route"
+    )
+    cost.add_argument("--recipe-hash")
+    cost.add_argument("--inventory-hash")
+    cost.add_argument("--as-of", type=int)
+    cost.add_argument("--budget", type=int)
+    cost.add_argument("--format", choices=("markdown", "json"), default="markdown")
     for name in ("account", "ledger", "status", "report", "inventory"):
         sub = subs.add_parser(name)
         sub.add_argument("--format", choices=("json", "markdown"), default="markdown")
@@ -84,6 +98,67 @@ def main(argv: Sequence[str] | None = None) -> int:
                         print(f"{export.name}: {exc}", file=sys.stderr)
                 return int(failed)
             db.execute("BEGIN")
+            if args.command == "craft-cost":
+                plan = craft_cost(
+                    db,
+                    target=args.craft,
+                    batches=args.batches,
+                    via=args.via,
+                    policy=config.get("craft", {}),
+                    as_of=int(time.time()) if args.as_of is None else args.as_of,
+                    recipe_hash=args.recipe_hash,
+                    inventory_hash=args.inventory_hash,
+                    budget=args.budget,
+                )
+                if args.format == "json":
+                    print(json.dumps(plan, indent=2, sort_keys=True))
+                else:
+                    print(f"# Craft cost for {args.craft} on {plan['crafter']}\n")
+                    print(f"Spend limit {plan['spend_limit']}c. Decision epoch {plan['as_of']}.\n")
+                    for route in plan["scenarios"]:
+                        print(
+                            "## "
+                            + (
+                                "Make intermediates " + ", ".join(route["via"])
+                                if route["via"]
+                                else "Buy missing inputs"
+                            )
+                            + "\n"
+                        )
+                        for step in route.get("steps", []):
+                            print(
+                                f"- {step['batches']} × {step['craft']} gives an estimated {step['midpoint_units_produced']} × {step['output']}."
+                            )
+                        for item, quote in route["shopping"].items():
+                            print(
+                                f"- {item} needs {quote['required']} units. Buy {quote['bought']} for {quote['cash']}c."
+                            )
+                        for item, value in route["owned_value"].items():
+                            print(f"- Use {route['owned'][item]} × {item}, valued at {value}c.")
+                        print(
+                            f"\nCash for inputs (c) {route.get('cash_for_inputs') if route.get('cash_for_inputs') is not None else 'unknown'}."
+                        )
+                        for item, price in route.get("cached_merchant_unit_copper", {}).items():
+                            print(
+                                f"Merchant cache shows {price}c per {item}. Verify package size, stock and current price."
+                            )
+                        if route.get("personal_use"):
+                            print(
+                                f"Buying the estimated output requires {route['personal_use']['buy_finished']['cash']}c."
+                            )
+                        if "projected_profit" in route:
+                            print(
+                                f"Projected profit {route['projected_profit']}c. ROI {route['roi_percent']}%."
+                            )
+                        for reason in route["blockers"]:
+                            print(f"- Blocked by {reason}.")
+                        print()
+                    print(plan["recheck"] + "\n")
+                    for name, source in plan["sources"].items():
+                        print(
+                            f"- {name} {source.get('hash', source.get('reference'))} at {source.get('epoch', 'unknown time')}"
+                        )
+                return 0
             if args.command == "crafts":
                 book = recipe_book(db, args.scope, args.crafter, args.recipe_hash)
                 if args.format == "json":

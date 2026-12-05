@@ -115,3 +115,18 @@ forever-economy crafts --scope "Horde - Test" --crafter "First" --format json
 ```
 
 The report lists named learned recipes, complete reagent strings and counts, the output and its saved midpoint yield. Supply `--recipe-hash` when multiple TSM files exist. An empty list means the selected book contains no learned records for that character.
+
+## Craft cost scenarios
+
+Set the crafter, their Syndicator owner, the three native market/recipe scopes, budget, protected cash, shared experiment exposure and posting assumptions in the private `[craft]` section. Start with `crafts` to find a learned craft string. For example, with corresponding learned recipes in your own export:
+
+```sh
+forever-economy --config config.toml craft-cost c:2387 --via c:2963
+forever-economy --config config.toml craft-cost c:2387 --batches 2 --format json
+```
+
+The first route buys missing materials. Each `--via` names an intermediate to make in the comparison route. A route shares intermediates and bag stock across all its steps. All bag materials are protected by default. Set per-item release limits under `[craft.surplus]` to allow use of unbound, unmodified trade goods in the crafter's own bags. A production estimate uses TSM's midpoint yield. Verify the range, skill, tools and conditions in the client before acting.
+
+Missing materials are costed in whole observed packages. A cached Auctionator merchant price suggests a vendor to check. Add a timestamped `[craft.merchant."i:…"]` observation with the actual package price, size and stock to include that option. The example config shows the fields. An untimed cache entry alone lacks the information needed to price a whole purchase. Select `merchant_cache_hash` when several Auctionator exports exist.
+
+JSON includes the material bill, exact lots, estimated sale proceeds, personal-use comparison where available, capital required, source hashes, timestamps and reasons a route is blocked. Use `--as-of` for a historical replay. Each route is an independent scenario for a single character.

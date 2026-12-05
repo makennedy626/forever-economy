@@ -9,6 +9,7 @@ from typing import Any
 from .fields import epoch_seconds, integer
 from .ledger import roi_percent
 from .lua import DataError, assignments
+from .market import market_snapshot
 
 
 def resale_terms(
@@ -63,20 +64,6 @@ def resale_terms(
         "buyout_ceiling": ceiling,
         "skip": None if profit > 0 and buyout <= ceiling else "below net return or buy ceiling",
     }
-
-
-def _snapshot(
-    db: sqlite3.Connection, dataset: str, scope: str, as_of: int, age: int
-) -> sqlite3.Row:
-    found = db.execute(
-        """SELECT id,import_hash,epoch FROM snapshots WHERE dataset=? AND scope=? AND epoch=(
-                     SELECT max(epoch) FROM snapshots WHERE dataset=? AND scope=? AND epoch<=?)
-                     ORDER BY import_hash""",
-        (dataset, scope, dataset, scope, as_of),
-    ).fetchall()
-    if len(found) != 1 or as_of - found[0]["epoch"] > age:
-        raise DataError(f"{dataset} / {scope}: missing, expired or ambiguous evidence")
-    return found[0]
 
 
 def resale_plan(
@@ -159,7 +146,7 @@ def resale_plan(
             ("AUCTIONDB_NON_COMMODITY_SCAN_STAT", local, values["local_max_age"]),
             ("AUCTIONDB_NON_COMMODITY_HISTORICAL", local, values["history_max_age"]),
         ):
-            s = _snapshot(db, ds, native, as_of, age)
+            s = market_snapshot(db, ds, native, as_of, age)
             snapshots[ds] = s
             result["sources"][ds] = {
                 "hash": s["import_hash"],
@@ -213,7 +200,9 @@ def resale_plan(
     result["sources"]["inventory"] = {"hash": balance["import_hash"]}
     result["sources"]["item_cache"] = {"hash": cache["import_hash"], "build": cache["build"]}
     try:
-        regional = _snapshot(db, "AUCTIONDB_REGION_SALE", region, as_of, values["history_max_age"])
+        regional = market_snapshot(
+            db, "AUCTIONDB_REGION_SALE", region, as_of, values["history_max_age"]
+        )
         result["sources"]["region_sale"] = {
             "hash": regional["import_hash"],
             "scope": region,

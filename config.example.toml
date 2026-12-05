@@ -29,3 +29,30 @@ speculative_outstanding = 0
 deposit_per_lot = 50
 lost_posts = 1
 commission_bps = 500
+
+# Synthetic single-crafter scenario. Owner refers to their Syndicator bags and cash.
+[craft]
+recipe_scope = "Horde - Test"
+crafter = "First"
+owner = "First-Test"
+scope = "test-Horde"
+local_scope = "Test-Horde"
+budget = 150
+cash_reserve = 100
+outstanding = 0
+speculative_outstanding = 0
+deposit_per_lot = 5
+lost_posts = 1
+commission_bps = 500
+
+# Optional explicit surplus, capped by the observed eligible bag quantity.
+# [craft.surplus]
+# "i:100" = 2
+
+# Optional manually verified merchant package. available counts whole packages.
+# [craft.merchant."i:100"]
+# source = "Local merchant window observation"
+# observed_at = 45
+# stack = 2
+# buyout = 9
+# available = 4
