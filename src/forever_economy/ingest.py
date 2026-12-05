@@ -6,6 +6,7 @@ import re
 import sqlite3
 import stat
 from pathlib import Path
+from typing import Any
 
 from . import accounting, diagnostics, syndicator
 from .appdata import datasets
@@ -47,7 +48,7 @@ def stable_read(path: Path) -> bytes:
     return data
 
 
-def armory(db: sqlite3.Connection, digest: str, data: bytes) -> None:
+def armory_character(data: bytes) -> dict[str, Any]:
     match = re.search(
         rb'<script\b[^>]* id="character-profile-mount-initial-state"[^>]*>'
         rb"\s*var characterProfileInitialState\s*=\s*(.*?)\s*;?\s*</script>",
@@ -57,6 +58,13 @@ def armory(db: sqlite3.Connection, digest: str, data: bytes) -> None:
     if not match:
         raise DataError("missing Armory profile JSON")
     char = json.loads(match[1])["character"]
+    if not isinstance(char, dict):
+        raise DataError("Armory character must be an object")
+    return char
+
+
+def armory(db: sqlite3.Connection, digest: str, data: bytes) -> None:
+    char = armory_character(data)
     name = char["name"] + " " + char["surname"]
     scope = "/".join([char["region"], char["ruleset"]["name"], char["faction"]["name"], name])
     professions = {

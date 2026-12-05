@@ -17,6 +17,7 @@ from .holdings import holdings
 from .ingest import import_file, source_for
 from .lots import observed_lots
 from .lua import DataError
+from .ownership import recipe_evidence
 from .performance import ACTIVITIES, performance, record_activity
 from .recipes import recipe_book
 from .reports import markdown, md_table, report, resale_markdown, rows, vendor_markdown
@@ -56,6 +57,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     crafts.add_argument("--crafter", required=True, help="TSM character name")
     crafts.add_argument("--recipe-hash", help="select one untimed TSM export")
     crafts.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    ownership = subs.add_parser(
+        "recipe-evidence", help="Compare named TSM and Journal learned spell observations"
+    )
+    ownership.add_argument("--scope", required=True)
+    ownership.add_argument("--crafter", required=True)
+    ownership.add_argument("--spell", action="append", type=int, default=[])
+    ownership.add_argument("--recipe-hash")
+    ownership.add_argument("--journal-hash")
+    ownership.add_argument("--format", choices=("markdown", "json"), default="markdown")
     cost = subs.add_parser(
         "craft-cost", help="Compare the cash and economic cost of a learned craft"
     )
@@ -376,6 +386,33 @@ def main(argv: Sequence[str] | None = None) -> int:
                         print(
                             f"- {name} {source.get('hash', source.get('reference'))} at {source.get('epoch', 'unknown time')}"
                         )
+                return 0
+            if args.command == "recipe-evidence":
+                evidence = recipe_evidence(
+                    db, args.scope, args.crafter, args.spell, args.recipe_hash, args.journal_hash
+                )
+                if args.format == "json":
+                    print(json.dumps(evidence, indent=2, sort_keys=True))
+                else:
+                    print(
+                        f"# Learned spell evidence for {args.crafter}\n\n{evidence['identity_evidence']}. Matched Journal owners {evidence['matched_journal_keys']} of {evidence['journal_owner_keys']}.\n"
+                    )
+                    print(
+                        "\n".join(
+                            md_table(
+                                ["Spell", "Ownership", "TSM recipe", "Journal profession"],
+                                [
+                                    [
+                                        r["spell"],
+                                        r["ownership"],
+                                        ", ".join(v["name"] for v in r["tsm_records"]),
+                                        ", ".join(r["journal_professions"]),
+                                    ]
+                                    for r in evidence["spells"]
+                                ],
+                            )
+                        )
+                    )
                 return 0
             if args.command == "crafts":
                 book = recipe_book(db, args.scope, args.crafter, args.recipe_hash)
