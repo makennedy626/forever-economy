@@ -221,3 +221,52 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Forever Economy project rules
+data/
+.venv/
+__pycache__/
+*.egg-info/
+*.py[cod]
+*.sqlite*
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+.DS_Store
+
+# Local player configuration, credentials and generated account output
+/config.toml
+*.local.toml
+.env
+.env.*
+!.env.example
+/private/
+/reports/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.pem
+*.key
+*.p12
+
+# Original exports, including browser download suffixes and saved-page assets
+AppData*.lua
+Auctionator*.lua
+CraftersJournal*.lua
+Syndicator*.lua
+TradeSkillMaster*.lua
+* - Character*.htm
+* - Character*.html
+* - Character*_files/
+Forever_Economy_Codex_Handoff*.md
+
+# Only deliberately synthetic parser fixtures belong here
+!/tests/fixtures/AppData.lua
+!/tests/fixtures/Auctionator.lua
+!/tests/fixtures/CraftersJournal.lua
+!/tests/fixtures/Syndicator.lua
+!/tests/fixtures/TradeSkillMaster.lua
+!/tests/fixtures/First Test - Character.htm

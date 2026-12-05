@@ -1,0 +1,33 @@
+# Supported export formats
+
+Each accepted import retains its original bytes and SHA-256 in the local database. The public fixtures use synthetic players, times and inventory. Inspect a local capture with the status command for its dataset times, scopes and record counts.
+
+## SavedVariables
+
+The reader supports global assignments, keyed and positional tables, booleans, nil, integers, decimals, quoted strings and single-line comments. It consumes the complete file. Duplicate keys, unsupported escapes and trailing executable statements produce errors. Numeric escapes consume up to three decimal digits and must fit one byte. Strings remain bytes until a field requires text. Raw high bytes, NULs, quoted delimiters and escaped newlines occur in binary exports.
+
+The file limit is 32 MiB. Literal parsing limits depth to 64 and the number of nodes to 1.5 million. CBOR decoding has separate depth, size and type checks. The byte archive preserves unknown fields for later inspection.
+
+## Syndicator and Armory
+
+Read Characters under SYNDICATOR_DATA version 2. SYNDICATOR_SUMMARIES contains overlapping observations. A character's details identify the name, realm and faction. Slot paths preserve owner and location. Use bankTabs when populated and fall back to legacy bank. Warband bank has a separate owner. Container metadata describes worn bags. Missing binding or cash values remain unknown. Auction expirations do not date the inventory snapshot.
+
+Supported Armory HTML pages contain characterProfileInitialState in the character-profile-mount-initial-state script. Parse its literal JSON. Profile update times use milliseconds. Name and surname are separate fields. Profession tiers provide skill observations. Learned recipe ownership requires separate evidence.
+
+## TradeSkillMaster
+
+AppData wraps each payload in a LoadData envelope. Decode numeric market tokens in uppercase base 32. Parse numeric item IDs in decimal and retain quoted TSM variant strings. The ordered fields list names each metric. Preserve the market scope and downloadTime per dataset. APP_INFO.lastSync dates application synchronization. A dataset can have zero rows. The conversion from serialized regional sales metrics into displayed rates remains unverified. [TSM value-source definitions](https://support.tradeskillmaster.com/custom-strings/which-value-sources-can-i-use-and-what-do-they-mean)
+
+In SavedVariables, realm-scoped internalData keys store CSV strings. Decode Lua escaping before applying CSV quoting. Buys and sales include stackSize, total quantity and per-unit price. Income and expense use type and amount. Expired and cancelled tables may contain only headers. Schema markers have separate keys. Both private counterparty fields and the multiplicity of identical rows matter for deduplication. See DECISIONS.md for cost-basis and transfer matching policy.
+
+## Auctionator
+
+The v8 price database contains realm tables with serialized=true and one-based byte-string chunks. Each chunk is a complete definite-length CBOR map. Reject trailing bytes and duplicate keys across chunks. The root may contain version and suffixes metadata alongside item and variant keys. An empty daily series can appear as an empty array.
+
+Release 358 stores the last observed minimum in m, the largest daily minimum in h, lower daily minima in l and peak daily availability in a. The history reader falls back to h for missing daily lows. Scan days use the client's local midnight on January 1, 2020 as day zero. Preserve the native day keys. Browse and replicate times describe separate operations. The merchant cache records the price to buy stock from a merchant, so it cannot establish a vendor payout. [Publisher's release](https://www.curseforge.com/wow/addons/auctionator/files/9950251)
+
+## Crafter's Journal
+
+In v3 tracking, a signature identifies the item ID, stack size, whole-stack buyout and seller. Four base-1000 digits count listings by remaining-time bucket. The reference writer limits each bucket to 999 and filters near-minimum buyouts. Schema v2 groups equivalent signatures across sellers into exact observed lots. A scope's tracking time and scan time are recorded independently. [History.lua at v0.75.1](https://github.com/brunobasas/CraftersJournal/blob/e7a9a2074f8583683df470c54c56960cc5d65dd4/History.lua)
+
+A scan ladder alternates rounded unit price and quantity. The writer may combine expensive levels into a weighted-average 40th level. Item quantity can include bid-only listings, while ladders require buyouts. Preserve and flag discrepancies. Recover stack size and total buyout from tracking signatures when available. A saved ladder alone cannot establish a purchasable stack. [Scanner.lua at v0.75.1](https://github.com/brunobasas/CraftersJournal/blob/e7a9a2074f8583683df470c54c56960cc5d65dd4/Scanner.lua)

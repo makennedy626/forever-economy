@@ -1,0 +1,31 @@
+# Engineering decisions
+
+## 1. One local account per database
+
+Use Python 3.12 and SQLite with strict tables, foreign keys and a versioned initial migration. The CLI is the entry point. Runtime parsing and reporting use the standard library. Windows requires the IANA time-zone database supplied by tzdata. Schema, parser and accounting policy start at version 1. Rebuild a separate database from the archived inputs when comparing parser versions.
+
+## 2. Content-addressed inputs and atomic observations
+
+Check file identity, length and timestamps before and after a bounded read. Hash the original bytes. Archive those bytes, original path, status, parser version and error in SQLite. This keeps unknown fields and invalid payloads available for future decoding. Normalized evidence points back through snapshot IDs to the original file hash. A writer obtains a SQLite write lock before checking for a duplicate. Per-file savepoints allow a failed import to retain its diagnostics without retaining partial observations. Reports read one consistent database transaction.
+
+## 3. Source-specific time and identity
+
+Use embedded epochs per dataset and scope. Display America/Chicago time. An identical epoch in several exports uses the lexicographically smallest hash as a reproducible presentation tie-breaker. Ties remain visible. A hash tie-breaker conveys no information about collection order. Absence of Syndicator capture time requires explicit selection when several exports exist. Accounting event times order events. Armory profile-update times apply only to the reported profile.
+
+Preserve native realm, faction and region labels. A single database is explicitly scoped to a player account. Armory's ruleset identity and the source realm names remain separate. Price observations retain the complete TSM item string. Inventory retains the full linked item payload, which may include viewer-dependent fields. An inventory link and a TSM variant require a verified translation before valuation.
+
+## 4. Inventory ownership
+
+Identify occupied slots by source snapshot, owner, location and path. Prefer each character's populated bankTabs view, with legacy bank as a fallback. Tabbed and legacy views of a bank can overlap. Keep the original bytes of both. Warband bank uses its own owner and location. Container definitions describe worn bags. Equipped items and outstanding auctions remain separately visible. This milestone calculates character cash only. Guild holdings, pending mail money and historical inventory liquidation value have no contribution to that cash total.
+
+## 5. Ledger policy v1
+
+The fingerprint includes realm, CSV kind and all required decoded fields. Retain an occurrence ordinal for identical rows inside each CSV. Across overlapping snapshots the ledger uses the maximum observed multiplicity per fingerprint. This assumes cumulative exports. Disjoint exports containing identical trades at the same recorded second cannot be distinguished from overlapping copies without an external transaction ID.
+
+Treat recorded price as per unit and quantity as total units. Stack size must divide quantity in the supported CSV format. Allocate observed purchase lots FIFO within the TSM scope and full item string. Purchases across characters in the same scope share a basis pool. At equal timestamps process sales before purchases to avoid using a potentially later acquisition. Stable fingerprint and occurrence order break remaining ties. Report missing acquisition units and refrain from assigning profit to a partly matched sale. Vendor proceeds carry no auction commission. Preserve recorded auction revenue while fee/deposit inclusion is unresolved.
+
+The FIFO result describes the exported trades. Older starting inventory can have a different acquisition cost. Use integer copper and Decimal for ROI rounded to two decimal places, half-even. Complete matched expense and income transfer legs require reversed parties, the same realm and amount, and a time difference of at most five minutes. The window is an explicit matching policy. Both recording characters provide evidence of account membership. Report unmatched legs separately. Postage has its own expense line.
+
+## 6. Limits of the current decision
+
+Market observations diagnose saved state. Auctionator history and Journal ladders lack a guaranteed current purchasable lot. Source prices, vendor purchase prices, realized vendor receipts and verified NPC sell values are separate concepts. A record of a past sale is evidence for that sale. No ranking, material allocation or spending engine ships in this milestone. Zero issued trades reserve zero cash and materials. Allocation, cooldown, DE and craft tests belong with those later engines. Verified metadata, per-lot prices, fresh scans and an explicit budget policy are prerequisites for the next vertical slice.

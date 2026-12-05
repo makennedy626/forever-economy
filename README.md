@@ -1,1 +1,90 @@
-# forever-economy
+# Forever Economy
+
+An offline Python 3.12 CLI for reconciling WoW Forever character cash, inventory, recorded trades and market observations. The player executes all game actions manually.
+
+## Run locally
+
+Use Python 3.12 with SQLite 3.38+ and IANA time-zone data. Windows installations use the pinned tzdata package. The command below installs the project and its development tools into an isolated environment. Installation can use a local wheelhouse. Ingest and reports need no network access.
+
+```sh
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pip install --no-build-isolation .
+forever-economy ingest data/inbox
+forever-economy account
+forever-economy inventory --format json
+forever-economy ledger
+forever-economy status
+forever-economy report
+```
+
+Invoke `.venv/bin/forever-economy` without activating the environment. In PowerShell use `.venv\Scripts\Activate.ps1` after creating the environment with `py -3.12 -m venv .venv`.
+
+Copy SavedVariables after logout or a normal reload. Place AppData, Auctionator, CraftersJournal, Syndicator, TradeSkillMaster and Armory “ - Character” HTML pages in the inbox. The importer recognizes numbered download suffixes. Pass individual paths or folders to ingest. An unsupported explicit filename produces an error. A folder import ignores unrelated files. Use a separate database per account and game installation.
+
+```sh
+forever-economy --config config.example.toml ingest
+forever-economy --db data/economy.sqlite report --format json
+mkdir -p data/reports
+forever-economy report > data/reports/account-ledger-market.md
+forever-economy report --format json > data/reports/account-ledger-market.json
+```
+
+Global options precede the command. Config paths resolve relative to the TOML file. Report commands open SQLite read-only. All five report commands support Markdown and JSON. The combined report includes the source manifest, price timestamps, diagnostic ladders, evidence for the ledger and supplementary Armory observations.
+
+## What the first milestone delivers
+
+| Component | Evidence available |
+| --- | --- |
+| Syndicator v2 | Character cash and occupied slots by owner, location and path. Raw hyperlinks preserve variant information. Binding can be true, false or unknown. |
+| TSM accounting | Six realm CSV kinds, occurrence-aware overlap handling, matched purchase costs, paired transfers, postage and sales with unknown basis. |
+| TSM AppData | Seven scoped market datasets including an empty commodity dataset, plus app-sync metadata. Numeric tokens use base 32. |
+| Auctionator v8 | Complete structural decode of the supplied history chunks, record and variant counts, browse and replicate times, and a Copper Rod spot check. |
+| Crafter's Journal | Diagnostic v3 tracking counts, scan metrics and ladders, separate timestamps and discrepancy detection. |
+| Armory | Explicit profile level, recorded primary profession skills and profile-update time. |
+
+Try the workflow with the synthetic fixtures before importing your own account:
+
+```sh
+forever-economy --db data/demo.sqlite ingest tests/fixtures
+forever-economy --db data/demo.sqlite report
+forever-economy --db data/demo.sqlite lots 100 --scope test-Horde
+```
+
+Report files contain personal character details. The database also archives the full private exports. Keep both under the ignored data directory. Each report manifest identifies exact source bytes by SHA-256. SQL tables retain original paths and normalization errors.
+
+## Multiple captures and failures
+
+Every distinct file is retained. Each import is one transaction. Failed decoding rolls back its observations and records the failure beside the original bytes. Other valid files in a batch can still succeed. A nonzero ingest exit status identifies an incomplete batch.
+
+Market views select the largest embedded epoch for each dataset and scope. Ties use a deterministic hash ordering and appear in the status report. Accounting uses the union of observed event occurrences. Syndicator lacks a reliable capture time. After importing multiple distinct Syndicator exports, select one with `report --inventory-hash <full SHA-256>` or the corresponding account/inventory option. The manifest lists the available hashes.
+
+## Verification
+
+```sh
+python -m pytest -q
+python -m pytest -q -m private
+ruff check src tests
+ruff format --check src tests
+mypy src
+```
+
+Public tests use six synthetic files in tests/fixtures. For the optional private regression, save a reviewed JSON report for a fixed export set at data/private-regression/expected-report.json. Keep the baseline independent of subsequent test runs. The test rebuilds a temporary database from data/inbox, compares the complete report, repeats the import, and checks database integrity. Set FOREVER_INBOX and FOREVER_BASELINE to use other private paths.
+
+## Next milestone
+
+Add a provenance-backed Forever NPC sell-value import and a single-item vendor replay. Start with item 6217. Capture the exact item or variant, client build, timestamp and NPC sell value. Compare it with an observed full-stack buyout, the cheapest available lot and the account's protected cash. A positive recommendation requires a fresh manual listing check. Keep unresolved lots and metadata visible as blockers. Extend the same evidence model to other items after the positive, break-even, stale and missing-data cases pass.
+
+See [DECISIONS.md](DECISIONS.md) for policy assumptions and [FORMAT_NOTES.md](FORMAT_NOTES.md) for the byte-level findings and remaining format questions.
+
+## Exact stack offers
+
+Schema v2 retains the stack size, whole-stack buyout in copper and represented listing count from Journal v3 tracking. The first ingest upgrades a v1 database transactionally using its archived bytes. For a capture with a Journal tracking dataset, pass its native scope from the status report:
+
+```sh
+forever-economy ingest data/inbox
+forever-economy lots 6217 --scope "<Journal tracking scope>"
+```
+
+Add `--format json` for the snapshot epoch and full source hash. Only tracked signatures present in that capture appear. The Journal signature identifies the base item. Check the variant, seller and current availability in-game. Personal configuration belongs in the ignored config.toml or a *.local.toml file.
