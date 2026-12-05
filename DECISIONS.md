@@ -29,3 +29,13 @@ The FIFO result describes the exported trades. Older starting inventory can have
 ## 6. Limits of the current decision
 
 Market observations diagnose saved state. Auctionator history and Journal ladders lack a guaranteed current purchasable lot. Source prices, vendor purchase prices, realized vendor receipts and verified NPC sell values are separate concepts. A record of a past sale is evidence for that sale. No ranking, material allocation or spending engine ships in this milestone. Zero issued trades reserve zero cash and materials. Allocation, cooldown, DE and craft tests belong with those later engines. Verified metadata, per-lot prices, fresh scans and an explicit budget policy are prerequisites for the next vertical slice.
+
+## 7. Vendor planning policy v1
+
+Use the build-stamped NPC payout and the complete Journal stack buyout. For a stack of N units, the permitted buyout is the smaller of the percentage-of-proceeds ceiling (rounded down to copper) and the gross proceeds less N times the minimum unit profit. Require positive profit. Vendor sales incur zero AH commission. A regional demand estimate has no role in a guaranteed NPC payout.
+
+The spend limit is the minimum of requested budget, character cash after reserve, and the vendor exposure cap after existing exposure. A negative limit becomes zero. Sort eligible lot groups by attainable absolute profit at the initial budget, then by exact ROI, item and lot details. Allocate once from the declining balance. This greedy order prioritizes profitable groups and does not promise the global optimum. Observed seller identity may be unavailable. The live check includes ownership of the listing.
+
+The base-item queue currently covers consumables, reagents, trade goods and recipes. Other classes require exact-variant evidence before allocation.
+
+A 15-minute default freshness window is a configurable planning assumption. Historical replay selects the latest tracking snapshot at or before the supplied decision epoch. Equal-time competing snapshots block planning. Build and inventory captures have no reliable epoch and are identified by hash. A plan from an old scan is a replay and requires fresh evidence before execution.

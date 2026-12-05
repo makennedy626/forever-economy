@@ -43,7 +43,7 @@ def test_public_cli_end_to_end(tmp_path, capsys):
     assert data["ledger"]["postage"] == 30
     assert data["market"]["journal_issues"][0]["ladder_units"] == 1
     assert data["armory"][0]["info"]["level"] == 12
-    assert data["opportunities"]["qualified"] == 0
+    assert data["opportunities"]["qualified"] is None
     assert main([*args, "ingest", str(FIXTURES)]) == 0
     assert capsys.readouterr().out.count("already imported") == 6
     assert main([*args, "report", "--format", "json"]) == 0
@@ -172,11 +172,11 @@ def test_concurrent_import_and_schema_guard(tmp_path):
         assert sorted(pool.map(run, range(2))) == ["already imported", "imported"]
     with closing(connect(path)) as db:
         assert db.execute("pragma foreign_keys").fetchone()[0] == 1
-        db.execute("pragma user_version=3")
+        db.execute("pragma user_version=4")
     with pytest.raises(DataError, match="version"):
         connect(path)
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("pragma user_version").fetchone()[0] == 3
+        assert db.execute("pragma user_version").fetchone()[0] == 4
 
 
 def test_config_and_missing_exports(tmp_path, capsys):

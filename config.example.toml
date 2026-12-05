@@ -1,3 +1,15 @@
 # Paths are relative to this file. Use a separate database for each WoW account.
 database = "data/economy.sqlite"
 inbox = "data/inbox"
+
+# Synthetic example. Replace the native scope, owner and copper amounts for your account.
+[vendor]
+scope = "test-Horde"
+owner = "First-Test"
+budget = 1000
+cash_reserve = 100
+exposure_limit = 1000
+outstanding = 0
+max_age_seconds = 900
+min_unit_profit = 50
+max_buy_percent = 90

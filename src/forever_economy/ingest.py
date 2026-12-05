@@ -10,6 +10,7 @@ from pathlib import Path
 from . import accounting, diagnostics, syndicator
 from .appdata import datasets
 from .fields import integer, table
+from .item_cache import store_item_cache
 from .lua import MAX_BYTES, DataError, assignments
 from .storage import snapshot
 
@@ -103,6 +104,7 @@ def normalize(db: sqlite3.Connection, digest: str, source: str, data: bytes) -> 
             diagnostics.journal(db, digest, table(root[b"CraftersJournalDB"], "CraftersJournalDB"))
         elif source == "TradeSkillMaster":
             accounting.ingest(db, digest, table(root[b"TradeSkillMasterDB"], "TradeSkillMasterDB"))
+            store_item_cache(db, digest, root.get(b"TSMItemInfoDB"))
 
 
 def import_file(db: sqlite3.Connection, path: Path) -> str:

@@ -72,9 +72,19 @@ mypy src
 
 Public tests use six synthetic files in tests/fixtures. For the optional private regression, save a reviewed JSON report for a fixed export set at data/private-regression/expected-report.json. Keep the baseline independent of subsequent test runs. The test rebuilds a temporary database from data/inbox, compares the complete report, repeats the import, and checks database integrity. Set FOREVER_INBOX and FOREVER_BASELINE to use other private paths.
 
-## Next milestone
+## Vendor opportunities
 
-Add a provenance-backed Forever NPC sell-value import and a single-item vendor replay. Start with item 6217. Capture the exact item or variant, client build, timestamp and NPC sell value. Compare it with an observed full-stack buyout, the cheapest available lot and the account's protected cash. A positive recommendation requires a fresh manual listing check. Keep unresolved lots and metadata visible as blockers. Extend the same evidence model to other items after the positive, break-even, stale and missing-data cases pass.
+Copy config.example.toml to the ignored config.toml and set the Journal scope and Syndicator owner from your exports. Set your protected cash reserve, available budget and outstanding vendor exposure in integer copper.
+
+```sh
+forever-economy --config config.toml ingest
+forever-economy --config config.toml opportunities --kind vendor
+forever-economy --config config.toml opportunities --item 6217 --format json
+```
+
+Schema v3 also decodes the archived client item cache when upgrading an older database. The status report lists its build, item count and any decoding issue. If several caches or untimed inventory snapshots exist, select their full source hashes with --cache-hash and --inventory-hash.
+
+The vendor command joins exact observed stacks with cached NPC payouts. It allocates whole lots within the selected character's cash after reserves and the remaining vendor exposure. Expired scans, missing payouts, ambiguous metadata and variant-sensitive gear receive explicit skip reasons. Use --as-of with an epoch in seconds for repeatable analysis of a saved market. Cash and payout snapshots are untimed and are identified separately. Before acting on a queue, verify the client build, character balance, variant, seller and listing in game.
 
 See [DECISIONS.md](DECISIONS.md) for policy assumptions and [FORMAT_NOTES.md](FORMAT_NOTES.md) for the byte-level findings and remaining format questions.
 

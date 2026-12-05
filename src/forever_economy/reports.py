@@ -100,6 +100,12 @@ def market(db: sqlite3.Connection) -> dict[str, Any]:
     return {
         "sources": sources,
         "rod_prices": prices,
+        "item_caches": rows(
+            db,
+            """SELECT c.import_hash,c.build,c.error,count(m.item) AS items
+                  FROM item_caches c LEFT JOIN item_metadata m ON m.import_hash=c.import_hash
+                  GROUP BY c.import_hash ORDER BY c.import_hash""",
+        ),
         "journal_coverage": coverage,
         "journal_issues": issues,
         "journal_samples": examples,
@@ -120,8 +126,8 @@ def report(db: sqlite3.Connection, digest: str | None = None) -> dict[str, Any]:
             db, "SELECT source,hash,size,parser_version,status FROM imports ORDER BY source,hash"
         ),
         "opportunities": {
-            "qualified": 0,
-            "state": "No verified current lots and Forever sell-value or cost model.",
+            "qualified": None,
+            "state": "Run opportunities with a market scope, trading character and protected cash reserve.",
         },
     }
 
@@ -323,18 +329,26 @@ def markdown(data: dict[str, Any], section: str = "report") -> str:
                 for r in m["journal_samples"]
             ],
         )
+        if m["item_caches"]:
+            lines += md_table(
+                ["Item cache build", "Items", "SHA-256", "Decode status"],
+                [
+                    [c["build"], c["items"], c["import_hash"], c["error"] or "accepted"]
+                    for c in m["item_caches"]
+                ],
+            )
         lines += ["### Copper Rod · TSM item 6217", ""]
         lines += md_table(
             ["Scope", "Metric", "Decoded value"],
             [[r["scope"], r["metric"], r["value"]] for r in m["rod_prices"]],
         )
         lines += [
-            "Price metrics are copper. Auction counts are counts. Regional sold/day and sale percent retain "
-            "their raw encoded scale pending verification.",
+            "Price metrics are copper. Auction counts are counts. Divide the raw regional sold/day and sale-rate integers by 1,000 "
+            "for units per day and sale-rate fraction, respectively.",
             "",
             "## Decision support",
             "",
-            f"Qualified trades **0**. {data['opportunities']['state']}",
+            data["opportunities"]["state"],
             "",
             "## Source manifest",
             "",
@@ -347,3 +361,84 @@ def markdown(data: dict[str, Any], section: str = "report") -> str:
             ],
         )
     return "\n".join(lines).rstrip() + "\n"
+
+
+def vendor_markdown(plan: dict[str, Any]) -> str:
+    lines = [
+        "# Vendor opportunities",
+        "",
+        f"{plan['owner']} · {plan['scope']} · {stamp(plan['as_of'])}",
+        "",
+    ]
+    for reason in plan["blockers"]:
+        lines.append(f"- Blocked: {reason}")
+    lines += [
+        "",
+        f"Planned capital **{plan['allocated']}c**. Projected profit **{plan['projected_profit']}c**.",
+        "",
+        plan["recheck"],
+        "",
+    ]
+    for label, key in (("Market", "market_evidence"), ("Item cache", "item_evidence")):
+        evidence = plan[key]
+        if evidence:
+            lines.append(f"{label} source {evidence['hash']}.")
+    if plan["item_evidence"]:
+        lines.append(f"Cache build {plan['item_evidence']['build']}.")
+    if plan["market_evidence"]:
+        lines.append(
+            f"Capture {stamp(plan['market_evidence']['observed_at'])}. Recheck by {stamp(plan['market_evidence']['expires_at'])}."
+        )
+    if plan["queue"]:
+        lines += [
+            "",
+            "Buy the selected whole lots after checking the listings, then sell to an NPC.",
+            "",
+        ]
+        lines += md_table(
+            [
+                "Item",
+                "ID",
+                "Lots × stack",
+                "Lot buyout",
+                "Lot ceiling",
+                "Capital",
+                "NPC/unit",
+                "Profit",
+                "ROI %",
+            ],
+            [
+                [
+                    r["name"],
+                    r["item"],
+                    f"{r['lots']} × {r['stack']}",
+                    r["buyout"],
+                    r["ceiling"],
+                    r["capital"],
+                    r["vendor_sell"],
+                    r["projected_profit"],
+                    r["roi_percent"],
+                ]
+                for r in plan["queue"]
+            ],
+        )
+    else:
+        lines += ["", "No purchases qualify for this plan.", ""]
+    if plan["skips"]:
+        lines += md_table(["Reason", "Lot groups"], [[k, v] for k, v in plan["skips"].items()])
+    if plan["item_checks"]:
+        lines += md_table(
+            ["Item", "Stack", "Lot buyout", "NPC/unit", "Lot profit", "Price check"],
+            [
+                [
+                    r["item"],
+                    r["stack"],
+                    r["buyout"],
+                    r["vendor_sell"],
+                    r.get("profit_per_lot"),
+                    r["price_check"],
+                ]
+                for r in plan["item_checks"]
+            ],
+        )
+    return "\n".join(lines).rstrip()
