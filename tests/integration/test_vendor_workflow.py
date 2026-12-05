@@ -94,7 +94,7 @@ def test_vendor_cli_allocates_once_and_explains_rejections(tmp_path, capsys):
         )
         import_file(db, j)
         # Migrate a real v2 storage state from immutable archived bytes.
-        for table in ("recipe_inputs", "recipe_owners", "recipes", "recipe_books"):
+        for table in ("activity", "recipe_inputs", "recipe_owners", "recipes", "recipe_books"):
             db.execute(f"DROP TABLE {table}")
         db.execute("drop table item_metadata")
         db.execute("drop table item_caches")

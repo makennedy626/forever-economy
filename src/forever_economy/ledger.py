@@ -13,6 +13,38 @@ def roi_percent(profit: int | None, cost: int) -> str | None:
         return str((Decimal(profit) * 100 / Decimal(cost)).quantize(Decimal("0.01")))
 
 
+def match_sale(e: Any, lots: deque[list[int]], method: str) -> tuple[dict[str, Any], int]:
+    remaining = e["units"]
+    cost = age_seconds = 0
+    while remaining and lots:
+        lot = lots[0] if method == "fifo" else lots[-1]
+        n = min(remaining, lot[0])
+        cost += n * lot[1]
+        age_seconds += n * (e["epoch"] - lot[2])
+        remaining -= n
+        lot[0] -= n
+        if not lot[0]:
+            if method == "fifo":
+                lots.popleft()
+            else:
+                lots.pop()
+    proceeds = e["units"] * e["amount"]
+    profit = proceeds - cost if not remaining and e["source"] == "Vendor" else None
+    return {
+        "scope": e["scope"],
+        "item": e["item"],
+        "source": e["source"],
+        "epoch": e["epoch"],
+        "units": e["units"],
+        "unit_copper": e["amount"],
+        "recorded_proceeds": proceeds,
+        "unmatched_units": remaining,
+        "matched_basis": cost,
+        "profit": profit,
+        "roi_percent": roi_percent(profit, cost),
+    }, age_seconds
+
+
 def ledger(db: sqlite3.Connection) -> dict[str, Any]:
     # max occurrences per export, implemented by selecting distinct fingerprint/ordinal.
     events = db.execute("""
@@ -61,36 +93,10 @@ def ledger(db: sqlite3.Connection) -> dict[str, Any]:
         kinds[kind] += 1
         key = (e["scope"], e["item"])
         if kind == "Buys":
-            lots[key].append([e["units"], e["amount"]])
+            lots[key].append([e["units"], e["amount"], e["epoch"]])
         elif kind == "Sales":
-            remaining = e["units"]
-            cost = 0
-            while remaining and lots[key]:
-                lot = lots[key][0]
-                n = min(remaining, lot[0])
-                cost += n * lot[1]
-                remaining -= n
-                lot[0] -= n
-                if not lot[0]:
-                    lots[key].popleft()
-            proceeds = e["units"] * e["amount"]
-            known = not remaining and e["source"] == "Vendor"
-            profit = proceeds - cost if known else None
-            sales.append(
-                {
-                    "scope": e["scope"],
-                    "item": e["item"],
-                    "source": e["source"],
-                    "epoch": e["epoch"],
-                    "units": e["units"],
-                    "unit_copper": e["amount"],
-                    "recorded_proceeds": proceeds,
-                    "unmatched_units": remaining,
-                    "matched_basis": cost,
-                    "profit": profit,
-                    "roi_percent": roi_percent(profit, cost),
-                }
-            )
+            sale, _ = match_sale(e, lots[key], "fifo")
+            sales.append(sale)
         elif kind in ("Income", "Expense"):
             if e["source"] == "Money Transfer":
                 sender, recipient = (

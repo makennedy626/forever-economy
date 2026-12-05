@@ -16,6 +16,7 @@ from .holdings import holdings
 from .ingest import import_file, source_for
 from .lots import observed_lots
 from .lua import DataError
+from .performance import ACTIVITIES, performance, record_activity
 from .recipes import recipe_book
 from .reports import markdown, md_table, report, resale_markdown, rows, vendor_markdown
 from .resale import resale_plan
@@ -83,6 +84,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         sub.add_argument("--inventory-hash")
         sub.add_argument("--cache-hash")
         sub.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    log = subs.add_parser("log-time", help="Record a manual economic activity interval locally")
+    log.add_argument("--start", type=int, required=True)
+    log.add_argument("--minutes", type=int, required=True)
+    log.add_argument("--activity", choices=ACTIVITIES, required=True)
+    perf = subs.add_parser("performance", help="Summarize observed trading and manual active time")
+    perf.add_argument("--as-of", type=int, help="exclusive period end in epoch seconds")
+    perf.add_argument("--days", type=int, default=7)
+    perf.add_argument("--basis", choices=("fifo", "lifo"), default="fifo")
+    perf.add_argument("--format", choices=("json", "markdown"), default="markdown")
     for name in ("account", "ledger", "status", "report", "inventory"):
         sub = subs.add_parser(name)
         sub.add_argument("--format", choices=("json", "markdown"), default="markdown")
@@ -98,7 +108,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         path = args.db or base / config.get("database", "data/economy.sqlite")
         if args.command != "ingest" and not path.is_file():
             raise DataError("database missing; run ingest first")
-        with closing(connect(path, readonly=args.command != "ingest")) as db:
+        with closing(connect(path, readonly=args.command not in ("ingest", "log-time"))) as db:
             if args.command == "ingest":
                 paths: set[Path] = set()
                 for entry in args.paths or [base / config.get("inbox", "data/inbox")]:
@@ -116,7 +126,50 @@ def main(argv: Sequence[str] | None = None) -> int:
                         failed = True
                         print(f"{export.name}: {exc}", file=sys.stderr)
                 return int(failed)
+            if args.command == "log-time":
+                print(record_activity(db, args.start, args.minutes, args.activity))
+                return 0
             db.execute("BEGIN")
+            if args.command == "performance":
+                end = int(time.time()) if args.as_of is None else args.as_of
+                item = performance(db, max(0, end - 86400 * args.days), end, args.basis)
+                if args.format == "json":
+                    print(json.dumps(item, indent=2, sort_keys=True))
+                else:
+                    print(
+                        f"# Observed trading performance\n\nPeriod [{item['start']}, {end}) with {args.basis.upper()} basis.\n"
+                    )
+                    print(
+                        "\n".join(
+                            md_table(
+                                ["Measure", "Value"],
+                                [
+                                    ["Verified trade profit (c)", item["verified_trade_profit"]],
+                                    ["Losses on verified trades (c)", item["realized_losses"]],
+                                    [
+                                        "Sales without verified profit",
+                                        item["sales_without_verified_profit"],
+                                    ],
+                                    [
+                                        "Verified profit after recorded postage (c)",
+                                        item["verified_profit_after_postage"],
+                                    ],
+                                    [
+                                        "Open observed purchase basis (c)",
+                                        item["purchase_basis_still_open"],
+                                    ],
+                                    ["Mean days to sale", item["mean_days_to_sale"]],
+                                    ["Observed inventory turnover", item["turnover"]],
+                                    ["Logged active seconds", item["active_seconds"]],
+                                    [
+                                        "Verified trade copper per active minute",
+                                        item["verified_trade_copper_per_active_minute"],
+                                    ],
+                                ],
+                            )
+                        )
+                    )
+                return 0
             if args.command == "disenchant":
                 estimate = disenchant(
                     db,

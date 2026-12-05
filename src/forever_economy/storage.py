@@ -23,15 +23,22 @@ def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
     try:
         db.execute("BEGIN" if readonly else "BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (0, 1, 2, 3, 4):
+        if version not in (0, 1, 2, 3, 4, 5):
             raise DataError(f"unsupported database version {version}")
         if version == 0:
             if readonly or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
                 raise DataError("expected a Forever Economy database")
-        if readonly and version < 4:
+        if readonly and version < 5:
             raise DataError("database requires migration; run ingest first")
         for index, name in enumerate(
-            ("001_initial.sql", "002_journal_lots.sql", "003_item_cache.sql", "004_recipes.sql"), 1
+            (
+                "001_initial.sql",
+                "002_journal_lots.sql",
+                "003_item_cache.sql",
+                "004_recipes.sql",
+                "005_activity.sql",
+            ),
+            1,
         ):
             if version >= index:
                 continue

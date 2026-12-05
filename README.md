@@ -147,3 +147,15 @@ Configure the Syndicator realm, native market scopes, estimated postage per atta
 `forever-economy --config config.toml disenchant 100 --format json` evaluates one observed single-piece lot. It reports the observed price and Enchanting skill even when verified Forever mechanics are missing. Use the enchanter's exact Armory scope. The buyer and enchanter can differ within the same realm and faction. In that case also set the enchanter's protected cash and the sender's postage.
 
 To evaluate a distribution, supply a private `[de.items."i:<id>"]` table with `game = "Forever"`, a source reference, exact client build, item level, numeric item class and quality, and verified minimum skill. A nested `gear_quote` needs the source, observation epoch, Journal scope, confirmed unmodified base variant, single-piece buyout and net proceeds from selling that piece on the AH instead. The nested `outcomes` array describes mutually exclusive complete rolls, each with integer `probability_bps` and a `materials` table of output strings to counts. Include zero-output outcomes if applicable. Probabilities must total 10,000. The synthetic integration test demonstrates the complete format. No production loot probabilities ship with the app.
+
+## Trading performance and active minutes
+
+```sh
+forever-economy performance --days 7
+forever-economy performance --as-of 200000 --days 1 --basis fifo --format json
+forever-economy log-time --start 180000 --minutes 5 --activity vendor
+```
+
+Start and end use Unix seconds. The performance window includes its start and excludes its end. Log a completed economic activity when the duration is known. A repeated identical entry is idempotent, overlapping activities are rejected, and adjacent sessions are allowed. Manually logged time remains in the local database. Without a time entry, the rate per active minute is unknown.
+
+The performance view replays pre-window purchases for FIFO or LIFO matching and shows realized losses, matched units' mean holding time, open recorded purchase cost, turnover, and expenses by kind. A sale with unverified cost or settlement stays outside verified profit. The rate uses verified trade profit before postage and all logged economic minutes in the window. Coverage depends on which sessions the player records. The report lists postage separately and also shows its effect on verified profit.
