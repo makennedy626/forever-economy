@@ -258,6 +258,7 @@ def craft_cost(
             if plain_variant(row["variant"], int(base[1]))
         )
         surplus[item] = min(qty, integer(limit, "surplus limit"))
+    result["released_units"] = surplus
     for route in [[], via] if via else [[]]:
         scenario: dict[str, Any] = {"via": route, "blockers": [], "shopping": {}, "owned_value": {}}
         result["scenarios"].append(scenario)
@@ -320,6 +321,13 @@ def craft_cost(
                         "expires_at": when + limits["scan_max_age"],
                     }
             quote = shopping_lots(qty, offers)
+            if quote:
+                for lot in quote["lots"]:
+                    lot["available"] = sum(
+                        n
+                        for stack, buyout, n in offers
+                        if (stack, buyout) == (lot["stack"], lot["buyout"])
+                    )
             if quote and merchant_offer:
                 for lot in quote["lots"]:
                     if (lot["stack"], lot["buyout"]) == merchant_offer[:2]:

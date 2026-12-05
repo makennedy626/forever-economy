@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from forever_economy.daily import daily
 from forever_economy.disenchant import disenchant, distribution
 from forever_economy.ingest import import_file
 from forever_economy.lua import DataError
@@ -115,6 +116,21 @@ def test_scoped_single_piece_scenario_and_missing_forever_evidence(tmp_path):
         assert r["status"] == "candidate" and r["worst_profit"] == -10 and r["best_profit"] == 82
         assert r["expected_profit_copper"] == "59" and r["loss_probability_bps"] == 2500
         assert r["capital"] == 16 and r["alternative_net"] == {"vendor": 2, "ah": 12}
+        config = {
+            "de": policy | {"items": {"i:100": rule}},
+            "daily": {"minutes_per_action": {"de": 4}},
+        }
+        plan = daily(db, config, 4, 120, None, None)
+        assert [(x["kind"], x["capital"]) for x in plan["queue"]] == [("de", 16)]
+        assert not daily(db, config, 3, 120, None, None)["queue"]
+        assert not daily(
+            db,
+            config | {"de": config["de"] | {"speculative_outstanding": 9990}},
+            4,
+            120,
+            None,
+            None,
+        )["queue"]
         for changes in [
             dict(game="Classic"),
             dict(build="mismatch"),

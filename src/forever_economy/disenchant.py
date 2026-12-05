@@ -164,6 +164,8 @@ def disenchant(
         or meta["vendor_sell"] is None
     ):
         blockers.append("unsupported or unknown tradeable gear identity and NPC alternative")
+    if meta and meta["quality"] in (3, 4):
+        blockers.append("speculative rare and epic gear excluded")
     listing = db.execute(
         "SELECT min(buyout) FROM journal_lots WHERE snapshot=? AND item=? AND stack=1",
         (times.get("Journal tracking"), item_id),
@@ -259,11 +261,15 @@ def disenchant(
     capital = cost + max_posting
     result["expected_roi_percent"] = str(100 * profit / basis)
     result["capital"] = capital
+    result["buyer_cost"] = cost
+    result["posting_capital"] = max_posting
     result["spend_limit"] = max(
         0,
         min(
             limits["budget"],
-            trader["copper"] - limits["cash_reserve"],
+            trader["copper"]
+            - limits["cash_reserve"]
+            + (max_posting if policy["owner"] != policy["enchanter"] else 0),
             limits["exposure_limit"] - limits["outstanding"],
             limits["speculative_limit"] - limits["speculative_outstanding"],
         ),

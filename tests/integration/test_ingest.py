@@ -226,7 +226,7 @@ def test_missing_prices_and_missing_cash_remain_unknown(db, tmp_path):
     assert account(db)["total"] is None and report(db)["ledger"]["postage"] is None
 
 
-def test_fifo_rounding_and_unmatched_auction_fee(db, tmp_path):
+def test_fifo_rounding_and_recorded_auction_net(db, tmp_path):
     p = tmp_path / "TradeSkillMaster.lua"
     raw = (FIXTURES / p.name).read_bytes().replace(b"i:6217,1,1,20,", b"i:6217,1,1,3,")
     p.write_bytes(
@@ -237,7 +237,7 @@ def test_fifo_rounding_and_unmatched_auction_fee(db, tmp_path):
     import_file(db, p)
     vendor, auction = report(db)["ledger"]["sales"]
     assert vendor["matched_basis"] == 6 and vendor["roi_percent"] == "33.33"
-    assert auction["matched_basis"] == 3 and auction["profit"] is None
+    assert auction["matched_basis"] == 3 and auction["profit"] == 23
 
 
 def test_non_economy_db_stays_intact(tmp_path):

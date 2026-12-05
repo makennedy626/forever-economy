@@ -78,6 +78,7 @@ def resale_plan(
     item: int | None = None,
     inventory_hash: str | None = None,
     cache_hash: str | None = None,
+    candidates_only: bool = False,
 ) -> dict[str, Any]:
     epoch_seconds(as_of, "decision time")
     budget = integer(budget, "budget")
@@ -281,13 +282,13 @@ def resale_plan(
         )
         lots = list(
             db.execute(
-                "SELECT stack,buyout FROM journal_lots WHERE snapshot=? AND item=?",
+                "SELECT stack,buyout,listings FROM journal_lots WHERE snapshot=? AND item=?",
                 (track["id"], iid),
             )
         )
         if not lots:
             review(iid, "no exact observed lot")
-        for stack, buyout in lots:
+        for stack, buyout, listings in lots:
             if meta["max_stack"] is None or stack > meta["max_stack"]:
                 review(iid, "invalid observed stack size")
                 continue
@@ -308,6 +309,7 @@ def resale_plan(
                 "name": meta["name"],
                 "stack": stack,
                 "buyout": buyout,
+                "listings": listings,
                 "local_anchors": anchors,
                 "regional_metrics_raw": volumes,
                 **terms,
@@ -318,6 +320,10 @@ def resale_plan(
                 skipped[terms["skip"]] += 1
             else:
                 candidates.append(detail)
+    if candidates_only:
+        result["candidates"] = [r for r in candidates if r["capital"] <= values["per_item_limit"]]
+        result["skips"] = dict(sorted(skipped.items()))
+        return result
     used = set()
     for r in sorted(
         candidates,

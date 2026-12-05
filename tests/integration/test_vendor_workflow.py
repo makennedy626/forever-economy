@@ -94,7 +94,14 @@ def test_vendor_cli_allocates_once_and_explains_rejections(tmp_path, capsys):
         )
         import_file(db, j)
         # Migrate a real v2 storage state from immutable archived bytes.
-        for table in ("activity", "recipe_inputs", "recipe_owners", "recipes", "recipe_books"):
+        for table in (
+            "daily_runs",
+            "activity",
+            "recipe_inputs",
+            "recipe_owners",
+            "recipes",
+            "recipe_books",
+        ):
             db.execute(f"DROP TABLE {table}")
         db.execute("drop table item_metadata")
         db.execute("drop table item_caches")
@@ -117,6 +124,13 @@ def test_vendor_cli_allocates_once_and_explains_rejections(tmp_path, capsys):
     assert result["item_evidence"]["build"] == "1.60.9.123"
     assert result["skips"]["variant-sensitive class requires exact item evidence"] == 1
     assert result["skips"]["missing NPC payout"] == 1
+    config.write_text(config.read_text() + "\n[daily.minutes_per_action]\nvendor=2\n")
+    assert main(args[:4] + ["daily", "--minutes", "2", "--as-of", "45", "--format", "json"]) == 0
+    daily_result = json.loads(capsys.readouterr().out)
+    # A single larger stack beats repeating the standalone allocator's selected group.
+    assert [
+        (r["repetitions"], r["projected_profit"], r["capital"]) for r in daily_result["queue"]
+    ] == [(1, 207, 33)]
     assert plan("--as-of", "56")["queue"] == []
     assert plan("--as-of", "44")["market_evidence"] is None
     assert plan("--as-of", "45", "--cash-reserve", "240")["allocated"] == 0

@@ -159,3 +159,18 @@ forever-economy log-time --start 180000 --minutes 5 --activity vendor
 Start and end use Unix seconds. The performance window includes its start and excludes its end. Log a completed economic activity when the duration is known. A repeated identical entry is idempotent, overlapping activities are rejected, and adjacent sessions are allowed. Manually logged time remains in the local database. Without a time entry, the rate per active minute is unknown.
 
 The performance view replays pre-window purchases for FIFO or LIFO matching and shows realized losses, matched units' mean holding time, open recorded purchase cost, turnover, and expenses by kind. A sale with unverified cost or settlement stays outside verified profit. The rate uses verified trade profit before postage and all logged economic minutes in the window. Coverage depends on which sessions the player records. The report lists postage separately and also shows its effect on verified profit.
+
+## Daily manual queue
+
+```sh
+forever-economy --config config.toml daily --minutes 10
+forever-economy --config config.toml daily --minutes 10 --as-of 180000 --format json --save
+forever-economy daily-run
+forever-economy daily-run <run-id> --format json
+```
+
+Run ingest first when upgrading to schema v6. Configure the sections for the workflows you use. Set estimated minutes including manual checking and travel under `[daily.minutes_per_action]`. The queue considers vendor trades, AH flips, one batch of each learned craft, verified disenchant scenarios, released holdings and mail. To limit craft analysis, set `daily.craft_targets` to a list of TSM craft strings. A `daily.craft_via` table maps each target to the intermediate recipe strings to compare. Set `daily.de_items` to inspect particular base items, including gear that still needs loot evidence.
+
+For a craft purchase to enter the queue, the character's profession window must confirm the tool, skill and fixed yield used by the calculation. Under `[craft.readiness."c:<spell>"]`, record the selected TSM `recipe_hash`, named `crafter`, `observed_at` in epoch seconds, positive integer `fixed_yield`, `ready = true` and a short `source` reference. Confirm each intermediate too. The cost report remains available while facts are missing. Unsupported cooldowns and variable yields remain research scenarios.
+
+JSON includes the evidence and reasons behind each strategy. Each run has a content-derived ID. `--save` archives the full result inside the local SQLite database. You can read it after adding newer captures or changing settings. Repeat saves of the same result reuse its ID.

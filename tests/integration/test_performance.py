@@ -84,6 +84,7 @@ def test_cost_basis_methods_and_realized_losses(tmp_path):
 def test_concurrent_retry_and_public_cli(tmp_path, capsys):
     path = tmp_path / "db"
     with closing(connect(path)) as db:
+        db.execute("drop table daily_runs")
         db.execute("drop table activity")
         db.execute("pragma user_version=4")
         db.commit()
@@ -97,3 +98,16 @@ def test_concurrent_retry_and_public_cli(tmp_path, capsys):
     assert main(["--db", str(path), "performance", "--as-of", "90", "--format", "json"]) == 0
     r = json.loads(capsys.readouterr().out)
     assert r["verified_trade_profit"] is None and r["active_seconds"] == 30
+
+
+def test_collected_auction_sale_uses_recorded_net_unit_price_once(tmp_path):
+    p = tmp_path / FIX.name
+    p.write_bytes(FIX.read_bytes().replace(b"First,12,Vendor", b"First,12,Auction"))
+    with closing(connect(tmp_path / "db")) as db:
+        import_file(db, p)
+        view = performance(db, 0, 14, "fifo")
+        assert view["sales"][0]["profit"] == 12 and view["verified_trade_profit"] == 12
+        assert view["sales"][1]["profit"] is None
+        from forever_economy.ledger import ledger
+
+        assert ledger(db)["matched_vendor_profit"] == 0

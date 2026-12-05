@@ -29,7 +29,7 @@ def match_sale(e: Any, lots: deque[list[int]], method: str) -> tuple[dict[str, A
             else:
                 lots.pop()
     proceeds = e["units"] * e["amount"]
-    profit = proceeds - cost if not remaining and e["source"] == "Vendor" else None
+    profit = proceeds - cost if not remaining and e["source"] in ("Vendor", "Auction") else None
     return {
         "scope": e["scope"],
         "item": e["item"],
@@ -133,6 +133,8 @@ def ledger(db: sqlite3.Connection) -> dict[str, Any]:
         "postage": cash["postage"] if covered("Expense") else None,
         "other_income": cash["income"] if covered("Income") else None,
         "other_expense": cash["expense"] if covered("Expense") else None,
-        "matched_vendor_profit": sum(s["profit"] for s in sales if s["profit"] is not None),
+        "matched_vendor_profit": sum(
+            s["profit"] for s in sales if s["profit"] is not None and s["source"] == "Vendor"
+        ),
         "proceeds_with_unknown_basis": sum(s["unmatched_units"] * s["unit_copper"] for s in sales),
     }

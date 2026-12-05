@@ -54,6 +54,7 @@ def vendor_plan(
     item: int | None = None,
     inventory_hash: str | None = None,
     cache_hash: str | None = None,
+    candidates_only: bool = False,
 ) -> dict[str, Any]:
     """Allocate once against cash and exposure. Report gross vendor receipts without AH fees."""
     epoch_seconds(as_of, "decision time")
@@ -201,6 +202,10 @@ def vendor_plan(
             skipped[reason] += 1
         else:
             eligible.append(evidence)
+    if candidates_only:
+        plan["candidates"] = eligible if not plan["blockers"] else []
+        plan["skips"] = dict(sorted(skipped.items()))
+        return plan
     remaining = plan["spend_limit"] or 0
 
     def rank(r: dict[str, Any]) -> tuple[Any, ...]:

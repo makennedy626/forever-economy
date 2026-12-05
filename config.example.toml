@@ -87,3 +87,12 @@ speculative_outstanding = 0
 postage = 0
 deposit_per_lot = 3
 lost_posts = 1
+
+# Estimated minutes per manual lot or transfer, including travel and checking the client.
+[daily.minutes_per_action]
+vendor = 2
+flip = 3
+mail = 2
+craft = 3
+de = 4
+sell = 2

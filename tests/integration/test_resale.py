@@ -119,3 +119,10 @@ def test_resale_cli_uses_local_group_and_capital(tmp_path, capsys):
     )
     assert main([*args, "--as-of", "100000"]) == 0
     assert json.loads(capsys.readouterr().out)["blockers"]
+
+    config.write_text(config.read_text() + "\n[daily.minutes_per_action]\nflip=2\n")
+    day = args[:4] + ["daily", "--minutes", "3", "--as-of", "45", "--format", "json"]
+    assert main(day) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert [r["kind"] for r in plan["queue"]] == ["flip"]
+    assert plan["minutes_used"] == 2 and plan["capital_reserved"] == 26

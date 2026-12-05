@@ -135,3 +135,52 @@ observed_at=45
     stale = json.loads(capsys.readouterr().out)
     assert stale["market_issues"] and stale["scenarios"][0]["cash_for_inputs"] is None
     assert "projected_profit" not in stale["scenarios"][0]
+
+    daily_args = [
+        "--db",
+        str(dbfile),
+        "--config",
+        str(cfg),
+        "daily",
+        "--as-of",
+        "45",
+        "--minutes",
+        "10",
+        "--format",
+        "json",
+    ]
+    assert main(daily_args) == 0
+    blocked = json.loads(capsys.readouterr().out)
+    assert not blocked["queue"] and any(
+        "confirm fixed yield" in x for x in blocked["status"]["craft"]["checks"][0]["blockers"]
+    )
+    cfg.write_text(
+        cfg.read_text()
+        + f"""
+[craft.readiness."c:1"]
+recipe_hash="{h}"
+crafter="First"
+source="Synthetic current profession window"
+observed_at=45
+fixed_yield=3
+ready=true
+[holdings.release.First-Test]
+"i:100"=1
+[holdings.mail_to]
+"i:100"="Second-Test"
+[holdings.cash_reserves]
+First-Test=100
+"""
+    )
+    assert main([*daily_args, "--save"]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert [(job["kind"], job["projected_profit"]) for job in plan["queue"]] == [("craft", 31)]
+    assert plan["skips"]["insufficient bag"] == 1 and plan["capital_reserved"] == 32
+    assert main([*daily_args, "--save"]) == 0
+    assert json.loads(capsys.readouterr().out) == plan
+    assert main(["--db", str(dbfile), "daily-run", plan["run_id"], "--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out) == plan
+    assert main(["--db", str(dbfile), "daily-run", plan["run_id"]]) == 0
+    assert "1 from merchant" in capsys.readouterr().out
+    assert main(["--db", str(dbfile), "daily-run", "--format", "json"]) == 0
+    assert len(json.loads(capsys.readouterr().out)) == 1

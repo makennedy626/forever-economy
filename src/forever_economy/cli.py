@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .craft_cost import craft_cost
+from .daily import daily, daily_markdown
 from .disenchant import disenchant
 from .holdings import holdings
 from .ingest import import_file, source_for
@@ -84,6 +85,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         sub.add_argument("--inventory-hash")
         sub.add_argument("--cache-hash")
         sub.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    day = subs.add_parser("daily", help="Fit manual economic actions into a time and cash budget")
+    day.add_argument("--minutes", type=int, required=True)
+    day.add_argument("--save", action="store_true", help="archive this exact decision run locally")
+    runs = subs.add_parser("daily-run", help="Read the saved daily run or list run IDs")
+    runs.add_argument("run_id", nargs="?")
+    runs.add_argument("--format", choices=("json", "markdown"), default="markdown")
+    day.add_argument("--as-of", type=int)
+    day.add_argument("--inventory-hash")
+    day.add_argument("--cache-hash")
+    day.add_argument("--format", choices=("markdown", "json"), default="markdown")
     log = subs.add_parser("log-time", help="Record a manual economic activity interval locally")
     log.add_argument("--start", type=int, required=True)
     log.add_argument("--minutes", type=int, required=True)
@@ -108,7 +119,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         path = args.db or base / config.get("database", "data/economy.sqlite")
         if args.command != "ingest" and not path.is_file():
             raise DataError("database missing; run ingest first")
-        with closing(connect(path, readonly=args.command not in ("ingest", "log-time"))) as db:
+        save_run = args.command == "daily" and args.save
+        with closing(
+            connect(path, readonly=args.command not in ("ingest", "log-time") and not save_run)
+        ) as db:
             if args.command == "ingest":
                 paths: set[Path] = set()
                 for entry in args.paths or [base / config.get("inbox", "data/inbox")]:
@@ -129,7 +143,50 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.command == "log-time":
                 print(record_activity(db, args.start, args.minutes, args.activity))
                 return 0
-            db.execute("BEGIN")
+            db.execute("BEGIN IMMEDIATE" if save_run else "BEGIN")
+            if args.command == "daily-run":
+                if args.run_id:
+                    saved = db.execute(
+                        "SELECT report FROM daily_runs WHERE run_id=?", (args.run_id,)
+                    ).fetchone()
+                    if not saved:
+                        raise DataError("unknown daily run")
+                    print(
+                        saved[0] if args.format == "json" else daily_markdown(json.loads(saved[0]))
+                    )
+                else:
+                    history = rows(
+                        db, "SELECT run_id,as_of FROM daily_runs ORDER BY as_of DESC,run_id"
+                    )
+                    print(
+                        json.dumps(history, sort_keys=True, indent=2)
+                        if args.format == "json"
+                        else "\n".join(
+                            md_table(
+                                ["Run ID", "Decision epoch"],
+                                [[r["run_id"], r["as_of"]] for r in history],
+                            )
+                        )
+                    )
+                return 0
+            if args.command == "daily":
+                day_plan = daily(
+                    db,
+                    config,
+                    args.minutes,
+                    int(time.time()) if args.as_of is None else args.as_of,
+                    args.inventory_hash,
+                    args.cache_hash,
+                )
+                raw = json.dumps(day_plan, indent=2, sort_keys=True)
+                if save_run:
+                    db.execute(
+                        "INSERT INTO daily_runs VALUES(?,?,?,?) ON CONFLICT(run_id) DO NOTHING",
+                        (day_plan["run_id"], day_plan["as_of"], day_plan["inventory_hash"], raw),
+                    )
+                    db.commit()
+                print(raw if args.format == "json" else daily_markdown(day_plan))
+                return 0
             if args.command == "performance":
                 end = int(time.time()) if args.as_of is None else args.as_of
                 item = performance(db, max(0, end - 86400 * args.days), end, args.basis)

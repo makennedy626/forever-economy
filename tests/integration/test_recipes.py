@@ -34,7 +34,14 @@ def test_selected_recipes_migration_and_public_cli(tmp_path, capsys):
         import_file(db, path)
         first = recipe_book(db, SCOPE, "First")
         assert len(first["recipes"]) == 2
-        for t in ("activity", "recipe_inputs", "recipe_owners", "recipes", "recipe_books"):
+        for t in (
+            "daily_runs",
+            "activity",
+            "recipe_inputs",
+            "recipe_owners",
+            "recipes",
+            "recipe_books",
+        ):
             db.execute(f"DROP TABLE {t}")
         db.execute("PRAGMA user_version=3")
         db.commit()
