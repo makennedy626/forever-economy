@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .craft_cost import craft_cost
+from .disenchant import disenchant
 from .holdings import holdings
 from .ingest import import_file, source_for
 from .lots import observed_lots
@@ -66,6 +67,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     cost.add_argument("--as-of", type=int)
     cost.add_argument("--budget", type=int)
     cost.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    de = subs.add_parser(
+        "disenchant", help="Model a single observed gear purchase and its possible outcomes"
+    )
+    de.add_argument("item", type=int)
+    de.add_argument("--as-of", type=int)
+    de.add_argument("--inventory-hash")
+    de.add_argument("--cache-hash")
+    de.add_argument("--format", choices=("markdown", "json"), default="markdown")
     for name in ("holdings", "mail-queue"):
         sub = subs.add_parser(
             name, help="Review eligible bag value and configured surplus transfers"
@@ -108,6 +117,29 @@ def main(argv: Sequence[str] | None = None) -> int:
                         print(f"{export.name}: {exc}", file=sys.stderr)
                 return int(failed)
             db.execute("BEGIN")
+            if args.command == "disenchant":
+                estimate = disenchant(
+                    db,
+                    args.item,
+                    int(time.time()) if args.as_of is None else args.as_of,
+                    config.get("de", {}),
+                    args.inventory_hash,
+                    args.cache_hash,
+                )
+                if args.format == "json":
+                    print(json.dumps(estimate, indent=2, sort_keys=True))
+                else:
+                    print(
+                        f"# Disenchant {estimate['item']}\n\nStatus {estimate['status']}. Observed single-piece buyout (c) {estimate['observed_piece_buyout']}.\n"
+                    )
+                    for reason in estimate["blockers"]:
+                        print(f"- {reason}")
+                    if "expected_profit_copper" in estimate:
+                        print(
+                            f"\nExpected profit {estimate['expected_profit_copper']}c. Worst outcome {estimate['worst_profit']}c. Loss probability {estimate['loss_probability_bps']} basis points."
+                        )
+                    print("\n" + estimate["recheck"])
+                return 0
             if args.command in ("holdings", "mail-queue"):
                 view = holdings(
                     db,

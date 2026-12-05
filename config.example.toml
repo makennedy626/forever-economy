@@ -73,3 +73,17 @@ commission_bps = 500
 # "i:100" = 2
 # [holdings.cash_reserves]
 # First-Test = 150
+
+[de]
+scope = "test-Horde"
+local_scope = "Test-Horde"
+armory_scope = "us/Test/Horde/First Test"
+owner = "First Test-Test"
+enchanter = "First Test-Test"
+budget = 150
+cash_reserve = 50
+outstanding = 0
+speculative_outstanding = 0
+postage = 0
+deposit_per_lot = 3
+lost_posts = 1

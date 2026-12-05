@@ -141,3 +141,9 @@ forever-economy --config config.toml mail-queue
 ```
 
 Configure the Syndicator realm, native market scopes, estimated postage per attachment and posting fees under `[holdings]`. Optional tables map each item to its recipient, per-owner surplus release limits and per-sender protected cash. The mail report identifies possible transfers to review before surplus is confirmed. It selects the fewest observed stacks needed for confirmed transfers, names slots in JSON, and deducts postage from each sender's remaining allowance. Verify travel and recipient needs before making a trip.
+
+## Disenchant scenarios
+
+`forever-economy --config config.toml disenchant 100 --format json` evaluates one observed single-piece lot. It reports the observed price and Enchanting skill even when verified Forever mechanics are missing. Use the enchanter's exact Armory scope. The buyer and enchanter can differ within the same realm and faction. In that case also set the enchanter's protected cash and the sender's postage.
+
+To evaluate a distribution, supply a private `[de.items."i:<id>"]` table with `game = "Forever"`, a source reference, exact client build, item level, numeric item class and quality, and verified minimum skill. A nested `gear_quote` needs the source, observation epoch, Journal scope, confirmed unmodified base variant, single-piece buyout and net proceeds from selling that piece on the AH instead. The nested `outcomes` array describes mutually exclusive complete rolls, each with integer `probability_bps` and a `materials` table of output strings to counts. Include zero-output outcomes if applicable. Probabilities must total 10,000. The synthetic integration test demonstrates the complete format. No production loot probabilities ship with the app.
