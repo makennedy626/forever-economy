@@ -13,3 +13,19 @@ outstanding = 0
 max_age_seconds = 900
 min_unit_profit = 50
 max_buy_percent = 90
+
+# Synthetic AH resale scenario. Replace scopes, profile/group and amounts with your observations.
+[flip]
+scope = "test-Horde"
+local_scope = "Test-Horde"
+region_scope = "Test-US"
+owner = "First-Test"
+profile = "Test"
+group = "Materials"
+budget = 1000
+cash_reserve = 100
+outstanding = 0
+speculative_outstanding = 0
+deposit_per_lot = 50
+lost_posts = 1
+commission_bps = 500

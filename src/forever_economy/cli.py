@@ -12,7 +12,8 @@ from typing import Any
 from .ingest import import_file, source_for
 from .lots import observed_lots
 from .lua import DataError
-from .reports import markdown, md_table, report, rows, vendor_markdown
+from .reports import markdown, md_table, report, resale_markdown, rows, vendor_markdown
+from .resale import resale_plan
 from .storage import connect
 from .vendor import vendor_plan
 
@@ -31,7 +32,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     offers = subs.add_parser(
         "opportunities", help="Evaluate observed auction lots for manual trading"
     )
-    offers.add_argument("--kind", choices=["vendor"], default="vendor")
+    offers.add_argument("--kind", choices=["vendor", "flip"], default="vendor")
     offers.add_argument("--scope", help="native Journal scope")
     offers.add_argument("--owner", help="Syndicator character-realm key")
     offers.add_argument(
@@ -78,36 +79,42 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return int(failed)
             db.execute("BEGIN")
             if args.command == "opportunities":
-                policy = config.get("vendor", {})
+                policy = config.get(args.kind, {})
 
                 def option(key: str) -> Any:
                     value = getattr(args, key)
                     if value is None:
                         value = policy.get(key)
                     if value is None:
-                        raise DataError(f"provide --{key.replace('_', '-')} or [vendor].{key}")
+                        raise DataError(f"provide --{key.replace('_', '-')} or [{args.kind}].{key}")
                     return value
 
-                plan = vendor_plan(
-                    db,
+                shared: dict[str, Any] = dict(
                     scope=option("scope"),
                     owner=option("owner"),
                     budget=option("budget"),
                     cash_reserve=option("cash_reserve"),
                     as_of=int(time.time()) if args.as_of is None else args.as_of,
-                    max_age=policy.get("max_age_seconds", 900),
-                    exposure_limit=policy.get("exposure_limit", 15000),
-                    outstanding=policy.get("outstanding", 0),
-                    reserve_per_unit=policy.get("min_unit_profit", 50),
-                    max_buy_percent=policy.get("max_buy_percent", 90),
                     item=args.item,
                     inventory_hash=args.inventory_hash,
                     cache_hash=args.cache_hash,
                 )
+                if args.kind == "flip":
+                    plan = resale_plan(db, **shared, policy=policy)
+                else:
+                    plan = vendor_plan(
+                        db,
+                        **shared,
+                        max_age=policy.get("max_age_seconds", 900),
+                        exposure_limit=policy.get("exposure_limit", 15000),
+                        outstanding=policy.get("outstanding", 0),
+                        reserve_per_unit=policy.get("min_unit_profit", 50),
+                        max_buy_percent=policy.get("max_buy_percent", 90),
+                    )
                 if args.format == "json":
                     print(json.dumps(plan, sort_keys=True, indent=2))
                 else:
-                    print(vendor_markdown(plan))
+                    print(vendor_markdown(plan) if args.kind == "vendor" else resale_markdown(plan))
                 return 0
             if args.command == "lots":
                 book = observed_lots(db, args.scope, args.item)

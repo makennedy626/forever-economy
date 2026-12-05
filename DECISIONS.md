@@ -39,3 +39,9 @@ The spend limit is the minimum of requested budget, character cash after reserve
 The base-item queue currently covers consumables, reagents, trade goods and recipes. Other classes require exact-variant evidence before allocation.
 
 A 15-minute default freshness window is a configurable planning assumption. Historical replay selects the latest tracking snapshot at or before the supplied decision epoch. Equal-time competing snapshots block planning. Build and inventory captures have no reliable epoch and are identified by hash. A plan from an old scan is a replay and requires fresh evidence before execution.
+
+## 8. Resale policy v1
+
+Compare one whole stack against the local minimum of recent, market and historical prices. Require an exact-lot record and a reconciled ladder from the same Journal capture. Remove only that stack from its rounded price rung. Cap the resale target at the lower of the three local anchors and the next competing unit price less one copper. Reject scenarios that would clear the market. A remaining competing stack at the original price constrains the target.
+
+Round the modeled commission up to copper. Charge configured forfeited deposits as costs and reserve the final posting deposit as tied-up cash. Net ROI uses acquisition cost plus forfeited deposits as its denominator. The model uses explicit scenario assumptions for deposits, exposure and commission. Unknown local demand keeps a result conditional. Limit each item to one lot and skip existing holdings until their allocation is resolved. Spend from the tightest applicable account, category, per-item and speculative limits. Each invocation models an independent scenario; combining queues requires shared allocation.

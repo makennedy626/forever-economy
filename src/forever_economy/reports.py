@@ -442,3 +442,64 @@ def vendor_markdown(plan: dict[str, Any]) -> str:
             ],
         )
     return "\n".join(lines).rstrip()
+
+
+def resale_markdown(plan: dict[str, Any]) -> str:
+    lines = [
+        "# Auction resale candidates",
+        "",
+        f"{plan['owner']} · {plan['scope']} · {stamp(plan['as_of'])}",
+        "",
+        f"Planned capital **{plan['allocated']}c**. Conditional net profit **{plan['projected_profit']}c**.",
+        "",
+        plan["recheck"],
+        "",
+    ]
+    for reason in plan["blockers"]:
+        lines.extend([f"Blocked: {reason}.", ""])
+    a = plan["assumptions"]
+    lines.extend(
+        [
+            f"Scenario uses {a['commission_bps']} basis points commission and {a['lost_posts']} lost posting(s) at {a['deposit_per_lot']}c per lot.",
+            "",
+        ]
+    )
+    if plan["queue"]:
+        lines += md_table(
+            [
+                "Item",
+                "Units",
+                "Buyout",
+                "Ceiling",
+                "Resale/unit",
+                "Commission",
+                "Lost deposits",
+                "Net profit",
+                "ROI %",
+            ],
+            [
+                [
+                    r[k]
+                    for k in (
+                        "name",
+                        "stack",
+                        "buyout",
+                        "buyout_ceiling",
+                        "target_unit",
+                        "commission",
+                        "forfeited_deposits",
+                        "projected_profit",
+                        "roi_percent",
+                    )
+                ]
+                for r in plan["queue"]
+            ],
+        )
+    else:
+        lines += ["No lots qualify under this scenario.", ""]
+    lines += md_table(["Rejection reason", "Count"], [[k, v] for k, v in plan["skips"].items()])
+    lines += md_table(
+        ["Evidence", "Scope", "Time (Central)", "Source SHA-256"],
+        [[k, v.get("scope"), stamp(v.get("epoch")), v["hash"]] for k, v in plan["sources"].items()],
+    )
+    return "\n".join(lines).rstrip()
