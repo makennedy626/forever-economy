@@ -12,6 +12,7 @@ from typing import Any
 from .ingest import import_file, source_for
 from .lots import observed_lots
 from .lua import DataError
+from .recipes import recipe_book
 from .reports import markdown, md_table, report, resale_markdown, rows, vendor_markdown
 from .resale import resale_plan
 from .storage import connect
@@ -44,6 +45,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     offers.add_argument("--inventory-hash")
     offers.add_argument("--cache-hash")
     offers.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    crafts = subs.add_parser("crafts", help="Inspect learned inputs and saved output estimates")
+    crafts.add_argument("--scope", required=True, help="native TSM faction-realm")
+    crafts.add_argument("--crafter", required=True, help="TSM character name")
+    crafts.add_argument("--recipe-hash", help="select one untimed TSM export")
+    crafts.add_argument("--format", choices=("markdown", "json"), default="markdown")
     for name in ("account", "ledger", "status", "report", "inventory"):
         sub = subs.add_parser(name)
         sub.add_argument("--format", choices=("json", "markdown"), default="markdown")
@@ -78,6 +84,46 @@ def main(argv: Sequence[str] | None = None) -> int:
                         print(f"{export.name}: {exc}", file=sys.stderr)
                 return int(failed)
             db.execute("BEGIN")
+            if args.command == "crafts":
+                book = recipe_book(db, args.scope, args.crafter, args.recipe_hash)
+                if args.format == "json":
+                    print(json.dumps(book, indent=2, sort_keys=True))
+                else:
+                    print(f"# Saved recipes for {args.crafter} in {args.scope}\n")
+                    print(f"Source {book['import_hash']} at {book['field_path']}.\n")
+                    print(
+                        "Yield is the rounded-down midpoint of the client range. Check actual yield, tools and readiness in game.\n"
+                    )
+                    print(
+                        "\n".join(
+                            md_table(
+                                [
+                                    "Profession",
+                                    "Recipe",
+                                    "Craft",
+                                    "Output",
+                                    "Midpoint yield",
+                                    "Inputs",
+                                    "Cooldown",
+                                ],
+                                [
+                                    [
+                                        r["profession"],
+                                        r["name"],
+                                        r["craft"],
+                                        r["output"],
+                                        r["midpoint_units"],
+                                        ", ".join(
+                                            f"{units} × {key}" for key, units in r["inputs"].items()
+                                        ),
+                                        r["cooldown"],
+                                    ]
+                                    for r in book["recipes"]
+                                ],
+                            )
+                        )
+                    )
+                return 0
             if args.command == "opportunities":
                 policy = config.get(args.kind, {})
 

@@ -9,6 +9,7 @@ from .fields import epoch_seconds
 from .item_cache import store_item_cache
 from .lots import parse_lots, store_lots
 from .lua import DataError, assignments
+from .recipes import store_recipes
 
 
 def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
@@ -22,15 +23,15 @@ def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
     try:
         db.execute("BEGIN" if readonly else "BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (0, 1, 2, 3):
+        if version not in (0, 1, 2, 3, 4):
             raise DataError(f"unsupported database version {version}")
         if version == 0:
             if readonly or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
                 raise DataError("expected a Forever Economy database")
-        if readonly and version < 3:
+        if readonly and version < 4:
             raise DataError("database requires migration; run ingest first")
         for index, name in enumerate(
-            ("001_initial.sql", "002_journal_lots.sql", "003_item_cache.sql"), 1
+            ("001_initial.sql", "002_journal_lots.sql", "003_item_cache.sql", "004_recipes.sql"), 1
         ):
             if version >= index:
                 continue
@@ -55,6 +56,10 @@ def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
                 for digest, raw in db.execute("""SELECT hash,original FROM imports
                         WHERE source='TradeSkillMaster' AND status='accepted' ORDER BY hash"""):
                     store_item_cache(db, digest, assignments(raw).get(b"TSMItemInfoDB"))
+            if index == 4:
+                for digest, raw in db.execute("""SELECT hash,original FROM imports
+                        WHERE source='TradeSkillMaster' AND status='accepted' ORDER BY hash"""):
+                    store_recipes(db, digest, assignments(raw)[b"TradeSkillMasterDB"])
             db.execute(f"PRAGMA user_version={index}")
         db.commit()
     except BaseException:

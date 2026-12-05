@@ -19,6 +19,8 @@ def test_migration_backfills_historical_lots_and_preserves_duplicate_detection(t
         import_file(db, FIXTURE)
         expected = observed_lots(db, "test-Horde", 100)
         assert expected["lots"] == [dict(stack=1, buyout=17, listings=7)]
+        for table in ("recipe_inputs", "recipe_owners", "recipes", "recipe_books"):
+            db.execute(f"DROP TABLE {table}")
         db.execute("drop table item_metadata")
         db.execute("drop table item_caches")
         db.execute("drop table journal_lots")

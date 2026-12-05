@@ -104,3 +104,14 @@ Add `--format json` for the snapshot epoch and full source hash. Only tracked si
 `forever-economy --config config.toml opportunities --kind flip` evaluates base items in a selected TSM profile and group (including subgroups). Configure the Journal, local TSM and regional TSM scopes explicitly. Set the deposit per lot, lost posting count, cash reserve, existing flip exposure and total speculative exposure. The example file contains synthetic settings. Review the actual deposit and commission in game.
 
 The command compares whole lots with the cheapest price ladder and local recent, market and historical values. It models buying one stack of each selected item, keeps visible competition in the market, and excludes items already held on the account. Missing local evidence blocks a candidate. Regional sales data supplies context when available. A positive result is a conditional resale scenario. Use --as-of for a reproducible scan replay or --item and --format json to inspect a specific group's item.
+
+## Learned recipes
+
+Run ingest to upgrade a previous database to schema v4. The upgrade reconstructs recipe records from the original TSM bytes. Supply TSM's character spelling and native faction-realm scope.
+
+```sh
+forever-economy crafts --scope "Horde - Test" --crafter "First"
+forever-economy crafts --scope "Horde - Test" --crafter "First" --format json
+```
+
+The report lists named learned recipes, complete reagent strings and counts, the output and its saved midpoint yield. Supply `--recipe-hash` when multiple TSM files exist. An empty list means the selected book contains no learned records for that character.

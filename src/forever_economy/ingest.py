@@ -12,6 +12,7 @@ from .appdata import datasets
 from .fields import integer, table
 from .item_cache import store_item_cache
 from .lua import MAX_BYTES, DataError, assignments
+from .recipes import store_recipes
 from .storage import snapshot
 
 PARSER_VERSION = 1
@@ -103,7 +104,9 @@ def normalize(db: sqlite3.Connection, digest: str, source: str, data: bytes) -> 
         elif source == "CraftersJournal":
             diagnostics.journal(db, digest, table(root[b"CraftersJournalDB"], "CraftersJournalDB"))
         elif source == "TradeSkillMaster":
-            accounting.ingest(db, digest, table(root[b"TradeSkillMasterDB"], "TradeSkillMasterDB"))
+            tsm = table(root[b"TradeSkillMasterDB"], "TradeSkillMasterDB")
+            accounting.ingest(db, digest, tsm)
+            store_recipes(db, digest, tsm)
             store_item_cache(db, digest, root.get(b"TSMItemInfoDB"))
 
 

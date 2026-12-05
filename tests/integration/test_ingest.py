@@ -172,11 +172,11 @@ def test_concurrent_import_and_schema_guard(tmp_path):
         assert sorted(pool.map(run, range(2))) == ["already imported", "imported"]
     with closing(connect(path)) as db:
         assert db.execute("pragma foreign_keys").fetchone()[0] == 1
-        db.execute("pragma user_version=4")
+        db.execute("pragma user_version=99")
     with pytest.raises(DataError, match="version"):
         connect(path)
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("pragma user_version").fetchone()[0] == 4
+        assert db.execute("pragma user_version").fetchone()[0] == 99
 
 
 def test_config_and_missing_exports(tmp_path, capsys):
