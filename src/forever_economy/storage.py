@@ -5,11 +5,12 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from .armory import PROFILE_VERSION, profile
 from .fields import epoch_seconds
 from .item_cache import store_item_cache
 from .lots import parse_lots, store_lots
 from .lua import DataError, assignments
-from .recipes import store_recipes
+from .recipes import store_profession_skills, store_recipes
 
 
 def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
@@ -30,6 +31,7 @@ def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
             "004_recipes.sql",
             "005_activity.sql",
             "006_daily_runs.sql",
+            "007_profession_skills.sql",
         )
         if not 0 <= version <= len(migrations):
             raise DataError(f"unsupported database version {version}")
@@ -66,6 +68,28 @@ def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
                 for digest, raw in db.execute("""SELECT hash,original FROM imports
                         WHERE source='TradeSkillMaster' AND status='accepted' ORDER BY hash"""):
                     store_recipes(db, digest, assignments(raw)[b"TradeSkillMasterDB"])
+            if index == 7:
+                for digest, raw in db.execute("""SELECT hash,original FROM imports
+                        WHERE source='TradeSkillMaster' AND status='accepted' ORDER BY hash"""):
+                    store_profession_skills(db, digest, assignments(raw)[b"TradeSkillMasterDB"])
+                for digest, raw in db.execute("""SELECT hash,original FROM imports
+                        WHERE source='Armory' AND status='accepted' ORDER BY hash""").fetchall():
+                    try:
+                        profile(raw)
+                    except (KeyError, ValueError, TypeError) as exc:
+                        # Preserve the old observation, but exclude it from skill and identity joins.
+                        db.execute(
+                            "UPDATE snapshots SET dataset='Unverified legacy profile' WHERE import_hash=? AND dataset='Armory'",
+                            (digest,),
+                        )
+                        db.execute(
+                            "UPDATE imports SET status='failed', error=? WHERE hash=?",
+                            (f"Armory: {exc}", digest),
+                        )
+                    db.execute(
+                        "UPDATE imports SET parser_version=? WHERE hash=?",
+                        (PROFILE_VERSION, digest),
+                    )
             db.execute(f"PRAGMA user_version={index}")
         db.commit()
     except BaseException:

@@ -258,3 +258,85 @@ def test_raw_archive_replays_unknown_fields(db, tmp_path):
     archive = db.execute("select hash,original from imports").fetchone()
     assert archive["original"] == raw
     assert archive["hash"] == hashlib.sha256(raw).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "bad,reason",
+    [
+        (b'{"character":{}, "character":{}}', "duplicate"),
+        (b'{"character":{"x":NaN}}', "constant"),
+        (b'{"character":{"x":' + b"[" * 65 + b"]" * 65 + b"}}", "nesting"),
+        (b'{"character":{"x":[' + b"0," * 50000 + b"0]}}", "count"),
+        (b'{"character":{"x":"' + b"x" * (1024 * 1024) + b'"}}', "1 MiB"),
+        (b'{"character":{}}; arbitraryCall()', "Extra data"),
+    ],
+)
+def test_armory_rejects_ambiguous_or_unbounded_profile(tmp_path, bad, reason):
+    p = tmp_path / "Example - Character.htm"
+    p.write_bytes(
+        b'<script id="character-profile-mount-initial-state">var characterProfileInitialState = '
+        + bad
+        + b";</script>"
+    )
+    with closing(connect(tmp_path / "db")) as db:
+        with pytest.raises(DataError, match=reason):
+            import_file(db, p)
+        assert db.execute("select count(*) from snapshots").fetchone()[0] == 0
+        row = db.execute("select status,original from imports").fetchone()
+        assert row["status"] == "failed" and row["original"] == p.read_bytes()
+
+
+def test_v7_revalidates_legacy_profiles_without_discarding_old_observations(tmp_path):
+    path = tmp_path / "db"
+    raw = (
+        (FIXTURES / "First Test - Character.htm")
+        .read_bytes()
+        .replace(b'"level":12', b'"level":9,"level":12')
+    )
+    digest = hashlib.sha256(raw).hexdigest()
+    with closing(connect(path)) as db:
+        db.execute("drop table profession_skills")
+        db.execute("pragma user_version=6")
+        db.execute(
+            "insert into imports values(?, 'synthetic', 'Armory', ?, 1, 'accepted', null, ?)",
+            (digest, len(raw), raw),
+        )
+        db.execute(
+            "insert into snapshots(import_hash,dataset,scope,epoch,records,info) values(?, 'Armory','us/Test/Horde/First Test',100,1,?)",
+            (digest, '{"level":12}'),
+        )
+        db.commit()
+    with closing(connect(path)) as db:
+        assert not report(db)["armory"]
+        status, version, archive = db.execute(
+            "select status,parser_version,original from imports"
+        ).fetchone()
+        assert (status, version, archive) == ("failed", 2, raw)
+        assert db.execute("select info from snapshots").fetchone()[0] == '{"level":12}'
+
+
+def test_v7_migration_failure_rolls_back_schema_and_preserves_archive(tmp_path):
+    path = tmp_path / "db"
+    with closing(connect(path)) as db:
+        import_file(db, FIXTURES / "TradeSkillMaster.lua")
+        db.execute("drop table profession_skills")
+        db.execute("pragma user_version=6")
+        db.commit()
+    from unittest.mock import patch
+
+    with patch(
+        "forever_economy.storage.store_profession_skills", side_effect=DataError("interrupted")
+    ):
+        with pytest.raises(DataError, match="interrupted"):
+            connect(path)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("pragma user_version").fetchone()[0] == 6
+        assert not db.execute(
+            "select 1 from sqlite_schema where name='profession_skills'"
+        ).fetchone()
+        assert (
+            db.execute("select original from imports").fetchone()[0]
+            == (FIXTURES / "TradeSkillMaster.lua").read_bytes()
+        )
+    with closing(connect(path)) as db:
+        assert db.execute("pragma user_version").fetchone()[0] == 7

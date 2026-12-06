@@ -5,8 +5,8 @@ import sqlite3
 from collections import defaultdict
 from typing import Any
 
+from .armory import armory_character
 from .fields import array, integer, table, text
-from .ingest import armory_character
 from .lua import DataError, assignments
 from .recipes import recipe_book
 

@@ -10,6 +10,33 @@ from .lua import DataError
 BOOK = re.compile(rb"f@([^@]+)@internalData@crafts")
 
 
+def store_profession_skills(db: sqlite3.Connection, digest: str, root: dict[Any, Any]) -> None:
+    for key, value in root.items():
+        if not isinstance(key, bytes) or not re.fullmatch(
+            rb"s@[^@]+@internalData@playerProfessions", key
+        ):
+            continue
+        field = text(key, "playerProfessions")
+        for name, record in table(value, field).items():
+            profession = text(name, field)
+            path = f"{field}[{profession}]"
+            info = table(record, path)
+            level = cap = None
+            issue = None
+            try:
+                level = integer(info.get(b"level"), path + ".level")
+                cap = integer(info.get(b"maxLevel"), path + ".maxLevel", 1)
+                if level > cap:
+                    raise DataError(f"{path}: recorded level exceeds cap")
+            except DataError as exc:
+                level = cap = None
+                issue = str(exc)
+            db.execute(
+                "INSERT INTO profession_skills VALUES(?,?,?,?,?,?)",
+                (digest, field, profession, level, cap, issue),
+            )
+
+
 def store_recipes(db: sqlite3.Connection, digest: str, root: dict[Any, Any]) -> None:
     for key, value in root.items():
         match = BOOK.fullmatch(key) if isinstance(key, bytes) else None
@@ -96,10 +123,21 @@ def recipe_book(
             )
         )
         recipes.append({**dict(row), "inputs": mats, "cooldown": bool(row["cooldown"])})
+    field = f"s@{crafter} - {scope}@internalData@playerProfessions"
+    skills = {
+        r["profession"]: dict(r)
+        for r in db.execute(
+            """SELECT profession,level,cap,issue FROM profession_skills
+               WHERE import_hash=? AND field_path=? ORDER BY profession""",
+            (source_hash, field),
+        )
+    }
     return {
         "scope": scope,
         "crafter": crafter,
         "import_hash": source_hash,
         "field_path": book["field_path"],
         "recipes": recipes,
+        "skills": skills,
+        "skills_field": field,
     }

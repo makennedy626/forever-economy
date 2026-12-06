@@ -370,6 +370,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                             print(
                                 f"- {step['batches']} × {step['craft']} gives an estimated {step['midpoint_units_produced']} × {step['output']}."
                             )
+                            skill = step["progression"]
+                            observed = (
+                                f"{skill['observed_level']}/{skill['observed_cap']}"
+                                if skill["observed_cap"] is not None
+                                else "unknown"
+                            )
+                            print(
+                                f"  {skill['profession']} skill in the saved capture was {observed}. Expected skill gain is unknown."
+                            )
                         for item, quote in route["shopping"].items():
                             print(
                                 f"- {item} needs {quote['required']} units. Buy {quote['bought']} for {quote['cash']}c."

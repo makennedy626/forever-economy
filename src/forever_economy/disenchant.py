@@ -142,7 +142,12 @@ def disenchant(
         if (
             actor
             and details["character"] == actor["character"]
-            and policy["armory_scope"].split("/")[-2] == actor["faction"]
+            and policy["armory_scope"].split("/")[1:]
+            == [
+                policy["local_scope"].removesuffix("-" + actor["faction"]),
+                actor["faction"],
+                actor["character"],
+            ]
         ):
             recorded = details["primary_professions"].get("Enchanting")
             skill = recorded[0] if recorded else None

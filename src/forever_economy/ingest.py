@@ -1,19 +1,18 @@
 import csv
 import hashlib
-import json
 import os
 import re
 import sqlite3
 import stat
 from pathlib import Path
-from typing import Any
 
 from . import accounting, diagnostics, syndicator
 from .appdata import datasets
-from .fields import integer, table
+from .armory import PROFILE_VERSION, profile
+from .fields import table
 from .item_cache import store_item_cache
 from .lua import MAX_BYTES, DataError, assignments
-from .recipes import store_recipes
+from .recipes import store_profession_skills, store_recipes
 from .storage import snapshot
 
 PARSER_VERSION = 1
@@ -48,45 +47,6 @@ def stable_read(path: Path) -> bytes:
     return data
 
 
-def armory_character(data: bytes) -> dict[str, Any]:
-    match = re.search(
-        rb'<script\b[^>]* id="character-profile-mount-initial-state"[^>]*>'
-        rb"\s*var characterProfileInitialState\s*=\s*(.*?)\s*;?\s*</script>",
-        data,
-        re.DOTALL,
-    )
-    if not match:
-        raise DataError("missing Armory profile JSON")
-    char = json.loads(match[1])["character"]
-    if not isinstance(char, dict):
-        raise DataError("Armory character must be an object")
-    return char
-
-
-def armory(db: sqlite3.Connection, digest: str, data: bytes) -> None:
-    char = armory_character(data)
-    name = char["name"] + " " + char["surname"]
-    scope = "/".join([char["region"], char["ruleset"]["name"], char["faction"]["name"], name])
-    professions = {
-        t["name"]: [integer(t["skillPoints"], "skill"), integer(t["maxSkillPoints"], "maximum")]
-        for p in char["professions"]["primaries"]
-        for t in p["tiers"]
-    }
-    snapshot(
-        db,
-        digest,
-        "Armory",
-        scope,
-        integer(char["lastUpdatedTimestamp"]["epoch"], "epoch ms") // 1000,
-        1,
-        {
-            "character": name,
-            "level": integer(char["level"], "level", 1),
-            "primary_professions": professions,
-        },
-    )
-
-
 def normalize(db: sqlite3.Connection, digest: str, source: str, data: bytes) -> None:
     if source == "AppData":
         for ds in datasets(data):
@@ -102,7 +62,8 @@ def normalize(db: sqlite3.Connection, digest: str, source: str, data: bytes) -> 
                 ),
             )
     elif source == "Armory":
-        armory(db, digest, data)
+        scope, epoch, info = profile(data)
+        snapshot(db, digest, "Armory", scope, epoch, 1, info)
     else:
         root = assignments(data)
         if source == "Syndicator":
@@ -115,6 +76,7 @@ def normalize(db: sqlite3.Connection, digest: str, source: str, data: bytes) -> 
             tsm = table(root[b"TradeSkillMasterDB"], "TradeSkillMasterDB")
             accounting.ingest(db, digest, tsm)
             store_recipes(db, digest, tsm)
+            store_profession_skills(db, digest, tsm)
             store_item_cache(db, digest, root.get(b"TSMItemInfoDB"))
 
 
@@ -122,6 +84,7 @@ def import_file(db: sqlite3.Connection, path: Path) -> str:
     source = source_for(path)
     if source is None:
         raise DataError(f"unrecognized export name: {path.name}")
+    version = PROFILE_VERSION if source == "Armory" else PARSER_VERSION
     data = stable_read(path)
     digest = hashlib.sha256(data).hexdigest()
     error = None
@@ -136,7 +99,7 @@ def import_file(db: sqlite3.Connection, path: Path) -> str:
             return "already imported"
         db.execute(
             "INSERT OR IGNORE INTO imports VALUES(?,?,?,?,?,'accepted',NULL,?)",
-            (digest, str(path.resolve()), source, len(data), PARSER_VERSION, data),
+            (digest, str(path.resolve()), source, len(data), version, data),
         )
         db.execute("SAVEPOINT normalize")
         try:
@@ -157,7 +120,7 @@ def import_file(db: sqlite3.Connection, path: Path) -> str:
         db.execute("RELEASE normalize")
         db.execute(
             "UPDATE imports SET status=?, error=?, parser_version=? WHERE hash=?",
-            ("failed" if error else "accepted", error, PARSER_VERSION, digest),
+            ("failed" if error else "accepted", error, version, digest),
         )
     if error:
         raise DataError(error)

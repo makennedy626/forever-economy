@@ -197,10 +197,15 @@ def craft_cost(
     if len(owners) != 1 or owners[0]["copper"] is None or owners[0]["character"] != book["crafter"]:
         raise DataError("select an unambiguous inventory capture for the crafter and their cash")
     owner = owners[0]
-    if not book["scope"].startswith(owner["faction"] + " - ") or not all(
-        policy[k].endswith("-" + owner["faction"]) for k in ("scope", "local_scope")
+    faction, sep, ruleset = book["scope"].partition(" - ")
+    if (
+        not sep
+        or not ruleset
+        or faction != owner["faction"]
+        or not policy["scope"].endswith("-" + faction)
+        or policy["local_scope"] != f"{ruleset}-{faction}"
     ):
-        raise DataError("craft and inventory market factions disagree")
+        raise DataError("craft and inventory market factions or rulesets disagree")
     result["sources"]["inventory"] = {"hash": owner["import_hash"]}
     result["spend_limit"] = max(
         0,
@@ -213,6 +218,13 @@ def craft_cost(
     )
     snapshots, sources, issues = local_evidence(db, policy, limits, as_of)
     result["sources"].update(sources)
+
+    result["sources"]["profession_skills"] = {
+        "hash": book["import_hash"],
+        "field": book["skills_field"],
+        "epoch": None,
+    }
+    professions = {r["craft"]: r["profession"] for r in book["recipes"]}
 
     def meta(item: str) -> sqlite3.Row | None:
         return db.execute(
@@ -268,6 +280,20 @@ def craft_cost(
         except DataError as exc:
             scenario["blockers"].append(str(exc))
             continue
+        for step in bill["steps"]:
+            profession = professions[step["craft"]]
+            skill = book["skills"].get(profession, {})
+            level, cap = skill.get("level"), skill.get("cap")
+            step["progression"] = {
+                "profession": profession,
+                "observed_level": level,
+                "observed_cap": cap,
+                "room_at_observed_cap": cap - level
+                if cap is not None and level is not None
+                else None,
+                "expected_skill_gain": None,
+                "issue": skill.get("issue") if skill else "no scoped profession observation",
+            }
         scenario["cached_merchant_unit_copper"] = {}
         for item, qty in bill["to_buy"].items():
             base = BASE_ITEM.fullmatch(item)

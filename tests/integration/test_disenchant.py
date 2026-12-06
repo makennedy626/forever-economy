@@ -238,3 +238,13 @@ def test_held_piece_prefers_the_better_intact_sale(gear_market):
     assert held["status"] == "blocked" and held["foregone_intact_value"] == 200
     assert any(p["decision"] == "consider intact AH sale" for p in view["positions"])
     assert not view["mail_queue"]
+
+
+def test_enchanter_name_and_faction_alone_cannot_match_another_ruleset(gear_market):
+    db, policy, rule = gear_market
+    wrong = "us/Other/Horde/First Test"
+    db.execute("update snapshots set scope=? where dataset='Armory'", (wrong,))
+    result = disenchant(
+        db, 100, 120, policy | {"armory_scope": wrong, "items": {"i:100": rule}}, None, None
+    )
+    assert result["status"] == "blocked" and result["enchanting_skill"] is None

@@ -84,6 +84,7 @@ def test_cost_basis_methods_and_realized_losses(tmp_path):
 def test_concurrent_retry_and_public_cli(tmp_path, capsys):
     path = tmp_path / "db"
     with closing(connect(path)) as db:
+        db.execute("drop table profession_skills")
         db.execute("drop table daily_runs")
         db.execute("drop table activity")
         db.execute("pragma user_version=4")

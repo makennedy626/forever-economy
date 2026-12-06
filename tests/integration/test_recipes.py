@@ -29,12 +29,23 @@ def write_source(path, fields=FIELDS):
 
 def test_selected_recipes_migration_and_public_cli(tmp_path, capsys):
     path, database = tmp_path / "TradeSkillMaster.lua", tmp_path / "db"
-    digest = write_source(path)
+    digest = write_source(
+        path,
+        FIELDS
+        + b"""["s@First - Horde - Test@internalData@playerProfessions"]={
+        Weaving={level=14,maxLevel=15}, Station={level=0,maxLevel=0},
+        Invalid={level=22,maxLevel=10}, NoLevel={link="test"}},""",
+    )
     with closing(connect(database)) as db:
         import_file(db, path)
         first = recipe_book(db, SCOPE, "First")
         assert len(first["recipes"]) == 2
+        assert first["skills"]["Weaving"]["level"] == 14 and first["skills"]["Weaving"]["cap"] == 15
+        for name in ("Station", "Invalid", "NoLevel"):
+            assert first["skills"][name]["level"] is None and first["skills"][name]["issue"]
+        assert not recipe_book(db, SCOPE, "Second")["skills"]
         for t in (
+            "profession_skills",
             "daily_runs",
             "activity",
             "recipe_inputs",

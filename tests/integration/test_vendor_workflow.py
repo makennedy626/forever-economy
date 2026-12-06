@@ -95,6 +95,7 @@ def test_vendor_cli_allocates_once_and_explains_rejections(tmp_path, capsys):
         import_file(db, j)
         # Migrate a real v2 storage state from immutable archived bytes.
         for table in (
+            "profession_skills",
             "daily_runs",
             "activity",
             "recipe_inputs",

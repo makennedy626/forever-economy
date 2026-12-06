@@ -71,7 +71,7 @@ def test_recipe_scenario_real_cli_fees_surplus_merchant_and_staleness(tmp_path, 
     with closing(connect(dbfile)) as db:
         tsm = tmp_path / "TradeSkillMaster.lua"
         tsm.write_text(
-            'TradeSkillMasterDB={["f@Horde - Test@internalData@crafts"]={["c:1"]={name="Ribbon",profession="Weaving",itemString="i:101",numResult=3,hasCD=false,mats={["i:100"]=4},players={First=true}}}}'
+            'TradeSkillMasterDB={["s@First - Horde - Test@internalData@playerProfessions"]={Weaving={level=19,maxLevel=25}},["f@Horde - Test@internalData@crafts"]={["c:1"]={name="Ribbon",profession="Weaving",itemString="i:101",numResult=3,hasCD=false,mats={["i:100"]=4},players={First=true}}}}'
         )
         import_file(db, tsm)
         h = db.execute("select hash from imports").fetchone()[0]
@@ -120,6 +120,14 @@ observed_at=45
     args = ["--db", str(dbfile), "--config", str(cfg), "craft-cost", "c:1", "--format", "json"]
     assert main([*args, "--as-of", "45"]) == 0
     r = json.loads(capsys.readouterr().out)["scenarios"][0]
+    assert r["steps"][0]["progression"] == {
+        "profession": "Weaving",
+        "observed_level": 19,
+        "observed_cap": 25,
+        "room_at_observed_cap": 6,
+        "expected_skill_gain": None,
+        "issue": None,
+    }
     assert r["owned"] == {"i:100": 1} and r["owned_value"] == {"i:100": 1}
     assert (
         r["cash_for_inputs"] == 12
