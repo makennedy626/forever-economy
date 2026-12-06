@@ -4,6 +4,7 @@ import sqlite3
 from collections import Counter, defaultdict
 from typing import Any
 
+from .disenchant import disenchant
 from .fields import epoch_seconds, integer
 from .lua import DataError
 from .market import local_evidence, plain_variant, sale_terms
@@ -15,6 +16,7 @@ def holdings(
     as_of: int,
     inventory_hash: str | None,
     cache_hash: str | None,
+    de_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     epoch_seconds(as_of, "decision time")
     for key in ("scope", "local_scope", "realm", "postage_per_attachment", "deposit_per_lot"):
@@ -63,32 +65,43 @@ def holdings(
         else None
     )
     skips: Counter[str] = Counter()
-    positions: dict[tuple[str, int], list[sqlite3.Row]] = defaultdict(list)
+    positions: dict[tuple[str, str, int], list[sqlite3.Row]] = defaultdict(list)
+    valuations: dict[str, Counter[str]] = defaultdict(Counter)
+    market_owners = {
+        name
+        for name, owner in owners.items()
+        if owner["realm"] == policy["realm"]
+        and all(policy[k].endswith("-" + owner["faction"]) for k in ("scope", "local_scope"))
+    }
     for row in db.execute(
         "SELECT owner,location,slot,item_id,units,bound,variant FROM inventory WHERE snapshot=? ORDER BY owner,location,slot",
         (sid,),
     ):
-        owner = owners.get(row["owner"])
-        if row["location"] != "bags":
-            reason = "excluded location " + row["location"]
-        elif row["bound"] != 0:
+        location = row["location"]
+        valuations[location]["observed_units"] += row["units"]
+        if location != "bags":
+            skips["excluded location " + location] += row["units"]
+        if location not in ("bags", "bank", "bankTabs", "sharedBank"):
+            continue
+        if row["bound"] != 0:
             reason = "bound or unknown binding"
         elif not plain_variant(row["variant"], row["item_id"]):
             reason = "variant needs inspection"
-        elif (
-            not owner
-            or owner["realm"] != policy["realm"]
-            or not all(policy[k].endswith("-" + owner["faction"]) for k in ("scope", "local_scope"))
+        elif not (
+            row["owner"] in market_owners
+            or location == "sharedBank"
+            and len(market_owners) == len(owners)
         ):
             reason = "outside configured realm or faction"
         else:
-            positions[row["owner"], row["item_id"]].append(row)
+            positions[location, row["owner"], row["item_id"]].append(row)
             continue
-        skips[reason] += row["units"]
+        if location == "bags":
+            skips[reason] += row["units"]
     values = []
     queue = []
     reviews = []
-    floor = ceiling = 0
+    gear_checks = []
     unknown_market_units = 0
     postage = 0
     remaining = {}
@@ -96,7 +109,7 @@ def holdings(
         if owner not in owners or owners[owner]["copper"] is None:
             raise DataError("cash reserve references unknown owner or balance")
         remaining[owner] = max(0, owners[owner]["copper"] - integer(reserve, "owner reserve"))
-    for (name, item_id), slots in sorted(positions.items()):
+    for (location, name, item_id), slots in sorted(positions.items()):
         item = f"i:{item_id}"
         qty = sum(row["units"] for row in slots)
         meta = db.execute(
@@ -105,18 +118,25 @@ def holdings(
         ).fetchone()
         if (
             not meta
+            or meta["class_id"] not in (0, 1, 2, 3, 4, 5, 7, 9, 15)
             or meta["bind_on_pickup"] != 0
-            or meta["class_id"] not in (0, 1, 3, 5, 7, 9, 15)
             or meta["vendor_sell"] is None
         ):
-            skips["identity or base payout unavailable"] += qty
+            if location == "bags":
+                skips["identity or base payout unavailable"] += qty
             continue
         payout = meta["vendor_sell"] * qty
         sale = sale_terms(db, times, limits, meta, item, qty)
-        floor += payout
-        ceiling += max(payout, sale["net"] if sale else payout)
-        if sale is None:
+        totals = valuations[location]
+        totals["priced_units"] += qty
+        totals["vendor"] += payout
+        totals["scenario"] += max(payout, sale["net"] if sale else payout)
+        if location != "bags":
+            continue
+        if not sale:
             unknown_market_units += qty
+        permitted = integer(policy.get("release", {}).get(name, {}).get(item, 0), "release limit")
+        released = min(qty, permitted)
         entry = {
             "owner": name,
             "item": item,
@@ -128,8 +148,75 @@ def holdings(
             "released": 0,
         }
         values.append(entry)
-        permitted = integer(policy.get("release", {}).get(name, {}).get(item, 0), "release limit")
-        released = min(qty, permitted)
+        if meta["class_id"] in (2, 4):
+            entry["released"] = released
+            if not released or de_policy is None:
+                continue
+            if (
+                de_policy["scope"] != policy["scope"]
+                or de_policy["local_scope"] != policy["local_scope"]
+            ):
+                entry["decision"] = "retain until market scopes agree"
+                continue
+            target = policy.get("mail_to", {}).get(item)
+            if target and target != de_policy["enchanter"]:
+                entry["decision"] = "retain for configured material recipient"
+                continue
+            reserve = policy.get("cash_reserves", {}).get(name)
+            if reserve is None:
+                entry["decision"] = "retain until owner cash reserve is available"
+                continue
+            sending = name != de_policy["enchanter"]
+            gear_postage = limits["postage_per_attachment"] if sending else 0
+            reserves = {
+                k: integer(v, "owner reserve") for k, v in policy.get("cash_reserves", {}).items()
+            }
+            for role, key in (("owner", "cash_reserve"), ("enchanter", "enchanter_cash_reserve")):
+                if key in de_policy:
+                    who = de_policy[role]
+                    reserves[who] = max(reserves.get(who, 0), integer(de_policy[key], key))
+            selected_policy = de_policy | {
+                "owner": name,
+                "cash_reserve": reserves[name],
+                "postage": gear_postage,
+            }
+            if de_policy["enchanter"] in reserves:
+                selected_policy["enchanter_cash_reserve"] = reserves[de_policy["enchanter"]]
+            check = disenchant(
+                db,
+                item_id,
+                as_of,
+                selected_policy,
+                digest,
+                meta["import_hash"],
+                held_slot=slots[0]["slot"],
+            )
+            if check.get("alternative_net"):
+                # The manual quote covers exactly one released piece.
+                ah_net = check["alternative_net"]["ah"]
+                entry["quoted_piece_ah_net"] = ah_net
+                totals["scenario"] += max(0, ah_net - meta["vendor_sell"])
+                unknown_market_units -= 1
+            check["name"] = meta["name"]
+            gear_checks.append(check)
+            if check["status"] == "candidate":
+                entry["decision"] = (
+                    "mail one piece for disenchanting"
+                    if sending
+                    else "disenchant one released piece"
+                )
+            elif (
+                check.get("alternative_net")
+                and "vendor or AH alternative is at least as valuable" in check["blockers"]
+            ):
+                entry["decision"] = (
+                    "consider intact AH sale"
+                    if check["alternative_net"]["ah"] > meta["vendor_sell"]
+                    else "consider intact vendor sale"
+                )
+            else:
+                entry["decision"] = "retain pending evidence or risk limits"
+            continue
         target = policy.get("mail_to", {}).get(item)
         if target and target not in owners:
             raise DataError(f"{item}: mail target absent from inventory")
@@ -195,6 +282,10 @@ def holdings(
                 "ah": alternate,
                 "de": "no verified disenchant evidence for this holding",
             }
+    floor = valuations["bags"]["vendor"]
+    ceiling = valuations["bags"]["scenario"]
+    account_low = sum(v["vendor"] for v in valuations.values())
+    account_high = sum(v["scenario"] for v in valuations.values())
     return {
         "as_of": as_of,
         "scope": policy["scope"],
@@ -208,7 +299,25 @@ def holdings(
         "bag_vendor_value": floor,
         "bag_scenario_value": ceiling,
         "cash_plus_priced_bags": [cash + floor, cash + ceiling] if cash is not None else None,
+        "account_valuation": {
+            "cash_plus_priced_assets": [cash + account_low, cash + account_high]
+            if cash is not None
+            else None,
+            "unpriced_units": sum(
+                v["observed_units"] - v["priced_units"] for v in valuations.values()
+            ),
+            "locations": {
+                k: {
+                    "observed_units": v["observed_units"],
+                    "priced_units": v["priced_units"],
+                    "vendor": v["vendor"] if v["priced_units"] else None,
+                    "conditional_sale": v["scenario"] if v["priced_units"] else None,
+                }
+                for k, v in sorted(valuations.items())
+            },
+        },
         "positions": values,
+        "held_gear": gear_checks,
         "mail_queue": queue,
         "mail_review": reviews,
         "postage": postage,

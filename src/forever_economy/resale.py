@@ -23,6 +23,8 @@ def resale_terms(
     losses: int,
     min_roi: int,
     max_buy_percent: int,
+    max_competing_stacks: int = 10,
+    competition_band_bps: int = 1000,
 ) -> dict[str, Any]:
     """Remove just one purchasable stack; a higher rung is reachable only if supply remains."""
     for value, field in ((stack, "stack"), (buyout, "buyout")):
@@ -37,6 +39,15 @@ def resale_terms(
     standing_price = ladder[0][0] if ladder[0][1] > stack else ladder[1][0]
     # The last level of a full 40-level ladder may be compressed. The second level is exact.
     target = max(0, min(min(anchors), standing_price - 1))
+    integer(max_competing_stacks, "maximum competing stacks")
+    integer(competition_band_bps, "competition band in basis points")
+    band_limit = target + max(1, target * competition_band_bps // 10000)
+    competing = 0
+    for index, (price, units) in enumerate(ladder):
+        # The last rung of a full ladder may include listings below its weighted mean.
+        lower_bound = ladder[index - 1][0] if index == 39 else price
+        if lower_bound <= band_limit:
+            competing += units - (stack if index == 0 else 0)
     gross = target * stack
     fee = (gross * commission_bps + 9999) // 10000
     lost = deposit * losses
@@ -51,7 +62,15 @@ def resale_terms(
             (gross - fee) * 100 // (100 + min_roi) - lost,
         ),
     )
+    skip = None
+    if profit <= 0 or buyout > ceiling:
+        skip = "below net return or buy ceiling"
+    elif competing > max_competing_stacks * stack:
+        skip = "competing supply near target exceeds configured limit"
     return {
+        "near_target_units_upper": competing,
+        "near_target_price_limit": band_limit,
+        "competition_limit_units": max_competing_stacks * stack,
         "target_unit": target,
         "competing_floor": standing_price,
         "remaining_units": sum(q for _, q in ladder) - stack,
@@ -62,7 +81,7 @@ def resale_terms(
         "roi_percent": roi_percent(profit, basis),
         "capital": basis + deposit,
         "buyout_ceiling": ceiling,
-        "skip": None if profit > 0 and buyout <= ceiling else "below net return or buy ceiling",
+        "skip": skip,
     }
 
 
@@ -109,6 +128,8 @@ def resale_plan(
             "commission_bps": 500,
             "min_roi_percent": 30,
             "max_buy_percent": 65,
+            "max_competing_stacks": 10,
+            "competition_band_bps": 1000,
             "exposure_limit": 5000,
             "per_item_limit": 2500,
             "speculative_limit": 10000,
@@ -302,6 +323,8 @@ def resale_plan(
                 losses=values["lost_posts"],
                 min_roi=values["min_roi_percent"],
                 max_buy_percent=values["max_buy_percent"],
+                max_competing_stacks=values["max_competing_stacks"],
+                competition_band_bps=values["competition_band_bps"],
             )
             detail = {
                 "item": iid,

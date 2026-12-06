@@ -395,8 +395,10 @@ class DailyPlanner:
                 )
             )
 
-    def holdings(self, policy: dict[str, Any]) -> None:
-        view = holdings(self.db, policy, self.as_of, self.inventory_hash, self.cache_hash)
+    def holdings(self, policy: dict[str, Any], de_policy: dict[str, Any] | None) -> None:
+        view = holdings(
+            self.db, policy, self.as_of, self.inventory_hash, self.cache_hash, de_policy
+        )
         for owner, reserve in policy.get("cash_reserves", {}).items():
             self.protect(owner, reserve)
         self.status["mail"] = {
@@ -404,6 +406,50 @@ class DailyPlanner:
             "issues": view["issues"],
             "sources": view["sources"],
         }
+        self.status["held gear"] = {
+            "checks": [
+                {
+                    "item": r["item"],
+                    "owner": r["owner"],
+                    "blockers": r["blockers"],
+                    "sources": r["sources"],
+                }
+                for r in view["held_gear"]
+            ]
+        }
+        for result in view["held_gear"]:
+            if result["status"] != "candidate":
+                continue
+            owner = result["owner"]
+            actor = result["enchanter"]
+            item = result["item"]
+            self.capacities["budget", "de"] = result["assumptions"]["budget"]
+            costs = self.bag_costs(owner, item, "held gear", 1, 1)
+            costs.update(
+                {
+                    ("cash", owner): result["buyer_cost"],
+                    ("budget", "de"): result["capital"],
+                    ("exposure", "experiments"): result["exposure"],
+                    ("exposure", "speculative"): result["exposure"],
+                }
+            )
+            costs["cash", actor] = costs.get(("cash", actor), 0) + result["posting_capital"]
+            minutes = self.duration("de") + (self.duration("mail") if owner != actor else 0)
+            self.actions.append(
+                Action(
+                    "held gear",
+                    owner,
+                    item,
+                    "mail and disenchant one released piece"
+                    if owner != actor
+                    else "disenchant one released piece",
+                    1,
+                    minutes,
+                    result["conservative_profit"],
+                    costs,
+                    result,
+                )
+            )
         for row in view["mail_queue"]:
             owner = row["owner"]
             item = row["item"]
@@ -474,10 +520,10 @@ def daily(
     if "de" in config:
         planner.disenchanting(config["de"])
     if "holdings" in config:
-        planner.holdings(config["holdings"])
+        planner.holdings(config["holdings"], config.get("de"))
     report = {
         **allocate(planner.actions, planner.capacities, minutes),
-        "policy_version": 1,
+        "policy_version": 2,
         "as_of": as_of,
         "status": planner.status,
         "inventory_hash": planner.inventory_hash,
@@ -545,6 +591,10 @@ def daily_markdown(plan: dict[str, Any]) -> str:
         if job["kind"] == "de":
             lines.append(
                 f"Verify buyout {e['observed_piece_buyout']}c. Disenchant on {e['enchanter']}. Worst modeled profit {e['worst_profit']}c. Loss probability {e['loss_probability_bps']} basis points."
+            )
+        if job["kind"] == "held gear":
+            lines.append(
+                f"Use bag slot {e['slot']}. Enchanter {e['enchanter']}. Foregone intact value {e['foregone_intact_value']}c. Postage {e['buyer_cost']}c. Worst modeled profit {e['worst_profit']}c."
             )
         if job["kind"] == "mail":
             lines.append(f"Send {e['units']} units to {e['recipient']}. Postage {e['postage']}c.")

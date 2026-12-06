@@ -267,6 +267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     int(time.time()) if args.as_of is None else args.as_of,
                     args.inventory_hash,
                     args.cache_hash,
+                    config.get("de"),
                 )
                 if args.command == "mail-queue":
                     view = {
@@ -275,6 +276,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                             "as_of",
                             "scope",
                             "mail_queue",
+                            "held_gear",
                             "mail_review",
                             "postage",
                             "sources",
@@ -292,6 +294,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                         + "\n"
                     )
                     if "positions" in view:
+                        value = view["account_valuation"]
+                        worth = value["cash_plus_priced_assets"]
+                        if worth:
+                            print(
+                                f"Cash plus priced bag and bank assets: {worth[0]}c at NPC payouts to {worth[1]}c under modeled sales. Unpriced units: {value['unpriced_units']}.\n"
+                            )
                         print(
                             f"Cash {view['cash']}c. NPC value of priced bags {view['bag_vendor_value']}c. Conditional sale value {view['bag_scenario_value']}c.\n"
                         )
@@ -320,6 +328,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                         print(
                             f"- {r['owner']} mails {r['units']} × {r['name']} to {r['recipient']} for {r['postage']}c."
                         )
+                    for r in view["held_gear"]:
+                        if r["status"] == "candidate" and r["owner"] != r["enchanter"]:
+                            print(
+                                f"- Conditional gear transfer: {r['owner']} to {r['enchanter']}, 1 × {r['name']}. Check the daily queue for shared allocation before mailing."
+                            )
                     for r in view["mail_review"]:
                         print(
                             f"- {r['owner']} holds {r['units']} × {r['name']}. Confirm surplus before mailing to {r['recipient']}."

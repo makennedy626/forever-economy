@@ -8,7 +8,7 @@ from typing import Any
 
 from .fields import epoch_seconds, integer
 from .lua import DataError
-from .market import BASE_ITEM, local_evidence, market_snapshot, sale_terms
+from .market import BASE_ITEM, local_evidence, market_snapshot, plain_variant, sale_terms
 
 
 def distribution(summary: list[tuple[int, int]], cost: int) -> dict[str, Any]:
@@ -39,6 +39,8 @@ def disenchant(
     policy: dict[str, Any],
     inventory_hash: str | None,
     cache_hash: str | None,
+    *,
+    held_slot: str | None = None,
 ) -> dict[str, Any]:
     item = f"i:{integer(item_id, 'item', 1)}"
     epoch_seconds(as_of, "decision time")
@@ -86,6 +88,7 @@ def disenchant(
         "item": item,
         "as_of": as_of,
         "status": "blocked",
+        "input": "released bag piece" if held_slot is not None else "auction purchase",
         "sources": sources,
         "assumptions": limits,
         "owner": policy["owner"],
@@ -105,6 +108,15 @@ def disenchant(
     if len(captures) == 1:
         sid, digest = captures[0]
         sources["inventory"] = {"hash": digest}
+        if held_slot is not None:
+            piece = db.execute(
+                """SELECT variant FROM inventory WHERE snapshot=? AND owner=? AND location='bags'
+                          AND slot=? AND item_id=? AND units>=1 AND bound=0""",
+                (sid, policy["owner"], held_slot, item_id),
+            ).fetchone()
+            if not piece or not plain_variant(piece["variant"], item_id):
+                blockers.append("held slot lacks an eligible unbound base piece")
+            result["slot"] = held_slot
         for key in ("enchanter", "owner"):
             row = db.execute(
                 "SELECT * FROM balances WHERE snapshot=? AND owner=?", (sid, policy[key])
@@ -171,7 +183,7 @@ def disenchant(
         (times.get("Journal tracking"), item_id),
     ).fetchone()[0]
     result["observed_piece_buyout"] = listing
-    if listing is None:
+    if held_slot is None and listing is None:
         blockers.append("no fresh single-piece buyout")
     rule = policy.get("items", {}).get(item)
     if not rule:
@@ -205,7 +217,7 @@ def disenchant(
         or not isinstance(quote.get("source"), str)
         or not quote["source"].strip()
         or quote.get("variant") != item
-        or quote.get("buyout") != listing
+        or (held_slot is None and quote.get("buyout") != listing)
         or quote.get("scope") != policy["scope"]
     ):
         blockers.append("verify the exact unmodified piece, buyout and net AH resale alternative")
@@ -217,7 +229,7 @@ def disenchant(
         blockers.append("manual gear quote expired or after decision time")
     if blockers:
         return result
-    assert meta is not None and trader is not None and listing is not None
+    assert meta is not None and trader is not None
     alt = integer(quote.get("ah_net"), "net AH resale alternative")
     result["alternative_net"] = {"vendor": meta["vendor_sell"], "ah": alt}
     outcomes = rule.get("outcomes")
@@ -253,15 +265,20 @@ def disenchant(
         result["outcomes"].append(
             {"probability_bps": prob, "materials": materials, "sales": terms, "net": net}
         )
-    cost = listing + limits["postage"]
+    foregone = max(alt, meta["vendor_sell"]) if held_slot is not None else 0
+    purchase = 0 if held_slot is not None else integer(listing, "purchase", 1)
+    sender_cost = purchase + limits["postage"]
+    cost = foregone + sender_cost
+    result["foregone_intact_value"] = foregone
     analysis = distribution(proceeds, cost)
     result.update(analysis)
     profit = Fraction(analysis["expected_profit_copper"])
     basis = cost + expected_lost
-    capital = cost + max_posting
-    result["expected_roi_percent"] = str(100 * profit / basis)
+    capital = sender_cost + max_posting
+    result["expected_roi_percent"] = str(100 * profit / basis) if basis else None
     result["capital"] = capital
-    result["buyer_cost"] = cost
+    result["buyer_cost"] = sender_cost
+    result["exposure"] = foregone + capital
     result["posting_capital"] = max_posting
     result["spend_limit"] = max(
         0,
@@ -270,8 +287,8 @@ def disenchant(
             trader["copper"]
             - limits["cash_reserve"]
             + (max_posting if policy["owner"] != policy["enchanter"] else 0),
-            limits["exposure_limit"] - limits["outstanding"],
-            limits["speculative_limit"] - limits["speculative_outstanding"],
+            limits["exposure_limit"] - limits["outstanding"] - foregone,
+            limits["speculative_limit"] - limits["speculative_outstanding"] - foregone,
         ),
     )
     if policy["owner"] != policy["enchanter"]:
@@ -283,7 +300,15 @@ def disenchant(
             or actor["copper"] - integer(reserve, "enchanter cash reserve") < max_posting
         ):
             blockers.append("enchanter posting cash after reserve unavailable")
-    if listing > limits["piece_limit"] or capital > result["spend_limit"]:
+    if (
+        max(purchase, foregone) > limits["piece_limit"]
+        or capital > result["spend_limit"]
+        or result["exposure"]
+        > min(
+            limits["exposure_limit"] - limits["outstanding"],
+            limits["speculative_limit"] - limits["speculative_outstanding"],
+        )
+    ):
         blockers.append("exceeds piece or shared cash and exposure limit")
     if profit <= 0 or 100 * profit < basis * limits["min_roi_percent"]:
         blockers.append("below required expected return")
@@ -291,6 +316,10 @@ def disenchant(
         alt, meta["vendor_sell"]
     ):
         blockers.append("vendor or AH alternative is at least as valuable")
+    if held_slot is not None:
+        result["recheck"] = (
+            "Verify the released bag slot, its variant and intact sale value. Confirm recipient, skill, output prices, deposits and travel before mailing or destroying the piece."
+        )
     if not blockers:
         result["status"] = "candidate"
     return result

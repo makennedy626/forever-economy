@@ -100,3 +100,40 @@ def test_inventory_json_redacts_embedded_creator_and_keeps_stored_evidence(tmp_p
         == 0
     )
     assert json.loads(capsys.readouterr().out)["mail_queue"] == []
+
+
+def test_account_valuation_prices_stored_assets_without_releasing_bank_or_mail(tmp_path):
+    with closing(connect(tmp_path / "db")) as db:
+        import_file(db, FIX / "Syndicator.lua")
+        import_file(db, FIX / "TradeSkillMaster.lua")
+        h = db.execute("select hash from imports where source='TradeSkillMaster'").fetchone()[0]
+        db.execute("insert into item_caches values(?,?,?,null)", (h, "synthetic", "test"))
+        for iid in (101, 103, 105):
+            db.execute(
+                """insert into item_metadata(import_hash,item,name,max_stack,vendor_sell,class_id,bind_on_pickup)
+                values(?,?,?,20,10,7,0)""",
+                (h, f"i:{iid}", "Fiber"),
+            )
+        db.execute(
+            "update inventory set variant='item:'||item_id, bound=0 where item_id in (101,103,105)"
+        )
+        released = POLICY | {"release": {"First-Test": {"i:101": 20, "i:103": 20}}}
+        r = holdings(db, released, 50, None, None)
+        assert not r["positions"] and not r["mail_queue"]
+        v = r["account_valuation"]
+        assert v["cash_plus_priced_assets"] == [310, 310] and r["cash_plus_priced_bags"] == [
+            250,
+            250,
+        ]
+        assert (
+            v["locations"]["bankTabs"]["vendor"] == 20
+            and v["locations"]["sharedBank"]["vendor"] == 40
+        )
+        assert (
+            v["locations"]["mail"]["observed_units"] == 2
+            and v["locations"]["mail"]["priced_units"] == 0
+        )
+        db.execute("update balances set faction='Alliance' where owner='Second-Test'")
+        assert holdings(db, released, 50, None, None)["account_valuation"][
+            "cash_plus_priced_assets"
+        ] == [270, 270]

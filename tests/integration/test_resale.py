@@ -20,6 +20,9 @@ def test_resale_net_costs_and_depth():
         min_roi=30,
         max_buy_percent=65,
     )
+    crowded = resale_terms(**(case | {"ladder": [[8, 2], [60, 21], [80, 100]]}))
+    assert crowded["skip"] == "competing supply near target exceeds configured limit"
+    assert crowded["near_target_units_upper"] == 21 and crowded["competition_limit_units"] == 20
     r = resale_terms(**case)
     assert r["skip"] is None and r["target_unit"] == 59
     assert r["commission"] == 6 and r["forfeited_deposits"] == 10
