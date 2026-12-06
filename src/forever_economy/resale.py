@@ -9,7 +9,7 @@ from typing import Any
 from .fields import epoch_seconds, integer
 from .ledger import roi_percent
 from .lua import DataError, assignments
-from .market import market_snapshot
+from .market import market_snapshot, price_source
 
 
 def resale_terms(
@@ -171,9 +171,7 @@ def resale_plan(
             s = market_snapshot(db, ds, native, as_of, age)
             snapshots[ds] = s
             result["sources"][ds] = {
-                "hash": s["import_hash"],
-                "scope": native,
-                "epoch": s["epoch"],
+                **price_source(s, native),
                 "expires_at": s["epoch"] + age,
             }
         scan = snapshots["Journal scan"]
@@ -225,11 +223,7 @@ def resale_plan(
         regional = market_snapshot(
             db, "AUCTIONDB_REGION_SALE", region, as_of, values["history_max_age"]
         )
-        result["sources"]["region_sale"] = {
-            "hash": regional["import_hash"],
-            "scope": region,
-            "epoch": regional["epoch"],
-        }
+        result["sources"]["region_sale"] = price_source(regional, region)
     except DataError:
         regional = None
     remaining = max(

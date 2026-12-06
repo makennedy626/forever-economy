@@ -6,6 +6,7 @@ import sqlite3
 from typing import Any
 
 from .lua import DataError
+from .public_prices import CREDIT
 
 BASE_ITEM = re.compile(r"i:([1-9][0-9]{0,17})")
 
@@ -13,15 +14,27 @@ BASE_ITEM = re.compile(r"i:([1-9][0-9]{0,17})")
 def market_snapshot(
     db: sqlite3.Connection, dataset: str, scope: str, as_of: int, age: int
 ) -> sqlite3.Row:
+    # Prefer native AppData for equal scan times. It can also identify variants.
+    public = "Public " + dataset if dataset.startswith("AUCTIONDB_") else dataset
     found = db.execute(
-        """SELECT id,import_hash,epoch FROM snapshots WHERE dataset=? AND scope=? AND epoch=(
-                     SELECT max(epoch) FROM snapshots WHERE dataset=? AND scope=? AND epoch<=?)
-                     ORDER BY import_hash""",
-        (dataset, scope, dataset, scope, as_of),
+        """SELECT id,import_hash,epoch,dataset FROM snapshots
+           WHERE dataset IN (?,?) AND scope=? AND epoch=(
+               SELECT max(epoch) FROM snapshots WHERE dataset IN (?,?) AND scope=? AND epoch<=?)
+           ORDER BY dataset,import_hash""",
+        (dataset, public, scope, dataset, public, scope, as_of),
     ).fetchall()
+    if found and found[0]["dataset"] == dataset:
+        found = [r for r in found if r["dataset"] == dataset]
     if len(found) != 1 or as_of - found[0]["epoch"] > age:
         raise DataError(f"{dataset} / {scope}: missing, expired or ambiguous evidence")
     return found[0]
+
+
+def price_source(row: sqlite3.Row, scope: str) -> dict[str, Any]:
+    evidence = {"hash": row["import_hash"], "scope": scope, "epoch": row["epoch"]}
+    if row["dataset"].startswith("Public "):
+        evidence.update(dataset=row["dataset"], credit=CREDIT)
+    return evidence
 
 
 def sale_terms(
@@ -112,9 +125,7 @@ def local_evidence(
             s = market_snapshot(db, ds, scope, as_of, age)
             snapshots[ds] = s["id"]
             sources[ds] = {
-                "hash": s["import_hash"],
-                "scope": scope,
-                "epoch": s["epoch"],
+                **price_source(s, scope),
                 "expires_at": s["epoch"] + age,
             }
         except DataError as exc:

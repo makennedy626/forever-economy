@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from .ledger import ledger
 from .lua import DataError
+from .public_prices import CREDIT
 
 
 def rows(db: sqlite3.Connection, sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
@@ -279,6 +280,8 @@ def markdown(data: dict[str, Any], section: str = "report") -> str:
                 for s in m["sources"]
             ],
         )
+        if any("credit" in s["info"] for s in m["sources"]):
+            lines.extend([CREDIT, ""])
         for s in m["sources"]:
             info = s["info"]
             if s["tied"] > 1:
@@ -339,8 +342,17 @@ def markdown(data: dict[str, Any], section: str = "report") -> str:
             )
         lines += ["### Copper Rod · TSM item 6217", ""]
         lines += md_table(
-            ["Scope", "Metric", "Decoded value"],
-            [[r["scope"], r["metric"], r["value"]] for r in m["rod_prices"]],
+            ["Scope", "Source", "Time (Central)", "Metric", "Decoded value"],
+            [
+                [
+                    r["scope"],
+                    "TSM public" if r["dataset"].startswith("Public ") else "AppData",
+                    stamp(r["epoch"]),
+                    r["metric"],
+                    r["value"],
+                ]
+                for r in m["rod_prices"]
+            ],
         )
         lines += [
             "Price metrics are copper. Auction counts are counts. Divide the raw regional sold/day and sale-rate integers by 1,000 "

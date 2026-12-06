@@ -12,6 +12,7 @@ from .armory import PROFILE_VERSION, profile
 from .fields import table
 from .item_cache import store_item_cache
 from .lua import MAX_BYTES, DataError, assignments
+from .public_prices import CREDIT, FEEDS, public_datasets
 from .recipes import store_profession_skills, store_recipes
 from .storage import snapshot
 
@@ -48,11 +49,12 @@ def stable_read(path: Path) -> bytes:
 
 
 def normalize(db: sqlite3.Connection, digest: str, source: str, data: bytes) -> None:
-    if source == "AppData":
-        for ds in datasets(data):
-            sid = snapshot(
-                db, digest, ds.kind, ds.scope, ds.epoch, len(ds.rows), {"fields": ds.fields}
-            )
+    if source == "AppData" or source in FEEDS:
+        for ds in datasets(data) if source == "AppData" else public_datasets(source, data):
+            metadata: dict[str, object] = {"fields": ds.fields}
+            if source in FEEDS:
+                metadata.update(url=FEEDS[source], credit=CREDIT)
+            sid = snapshot(db, digest, ds.kind, ds.scope, ds.epoch, len(ds.rows), metadata)
             db.executemany(
                 "INSERT INTO prices VALUES(?,?,?,?)",
                 (
@@ -84,44 +86,50 @@ def import_file(db: sqlite3.Connection, path: Path) -> str:
     source = source_for(path)
     if source is None:
         raise DataError(f"unrecognized export name: {path.name}")
-    version = PROFILE_VERSION if source == "Armory" else PARSER_VERSION
     data = stable_read(path)
-    digest = hashlib.sha256(data).hexdigest()
-    error = None
     with db:
         db.execute("BEGIN IMMEDIATE")
-        existing = db.execute(
-            "SELECT status,source FROM imports WHERE hash=?", (digest,)
-        ).fetchone()
-        if existing and existing["source"] != source:
-            raise DataError("identical bytes labeled as different sources")
-        if existing and existing["status"] == "accepted":
-            return "already imported"
-        db.execute(
-            "INSERT OR IGNORE INTO imports VALUES(?,?,?,?,?,'accepted',NULL,?)",
-            (digest, str(path.resolve()), source, len(data), version, data),
-        )
-        db.execute("SAVEPOINT normalize")
-        try:
-            normalize(db, digest, source, data)
-        except (
-            DataError,
-            KeyError,
-            ValueError,
-            TypeError,
-            AttributeError,
-            OverflowError,
-            RecursionError,
-            csv.Error,
-            sqlite3.IntegrityError,
-        ) as exc:
-            db.execute("ROLLBACK TO normalize")
-            error = f"{source}: {exc}"
-        db.execute("RELEASE normalize")
-        db.execute(
-            "UPDATE imports SET status=?, error=?, parser_version=? WHERE hash=?",
-            ("failed" if error else "accepted", error, version, digest),
-        )
+        status, error = store_capture(db, source, str(path.resolve()), data)
     if error:
         raise DataError(error)
-    return "imported"
+    return status
+
+
+def store_capture(
+    db: sqlite3.Connection, source: str, origin: str, data: bytes
+) -> tuple[str, str | None]:
+    """Store within the caller's write transaction, including failure diagnostics."""
+    version = PROFILE_VERSION if source == "Armory" else PARSER_VERSION
+    digest = hashlib.sha256(data).hexdigest()
+    error = None
+    existing = db.execute("SELECT status,source FROM imports WHERE hash=?", (digest,)).fetchone()
+    if existing and existing["source"] != source:
+        raise DataError("identical bytes labeled as different sources")
+    if existing and existing["status"] == "accepted":
+        return "already imported", None
+    db.execute(
+        "INSERT OR IGNORE INTO imports VALUES(?,?,?,?,?,'accepted',NULL,?)",
+        (digest, origin, source, len(data), version, data),
+    )
+    db.execute("SAVEPOINT normalize")
+    try:
+        normalize(db, digest, source, data)
+    except (
+        DataError,
+        KeyError,
+        ValueError,
+        TypeError,
+        AttributeError,
+        OverflowError,
+        RecursionError,
+        csv.Error,
+        sqlite3.IntegrityError,
+    ) as exc:
+        db.execute("ROLLBACK TO normalize")
+        error = f"{source}: {exc}"
+    db.execute("RELEASE normalize")
+    db.execute(
+        "UPDATE imports SET status=?, error=?, parser_version=? WHERE hash=?",
+        ("failed" if error else "accepted", error, version, digest),
+    )
+    return ("failed" if error else "imported"), error

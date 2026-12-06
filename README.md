@@ -21,7 +21,25 @@ forever-economy report
 
 Invoke `.venv/bin/forever-economy` without activating the environment. In PowerShell use `.venv\Scripts\Activate.ps1` after creating the environment with `py -3.12 -m venv .venv`.
 
-Copy SavedVariables after logout or a normal reload. Place AppData, Auctionator, CraftersJournal, Syndicator, TradeSkillMaster and Armory “ - Character” HTML pages in the inbox. The importer recognizes numbered download suffixes. Pass individual paths or folders to ingest. An unsupported explicit filename produces an error. A folder import ignores unrelated files. Use a separate database per account and game installation.
+## Automatic refresh for Forever US Normal-Horde
+
+Copy config.example.toml to the ignored config.toml and set `armory = true` and `prices = true` under `[sync]`. The optional companion imports your configured local files, looks up Horde characters from the selected Syndicator roster on Blizzard’s public Armory and collects TSM’s public realm and regional item prices. It prints the report in the same command.
+
+```sh
+forever-sync
+forever-sync --minutes 10
+forever-sync --format json
+```
+
+Each run refreshes eligible sources on demand. The companion uses HTTPS without credentials. Blizzard receives the character slugs. TSM receives the public US realm and region paths. No addon files are uploaded. Successful checks are cached for an hour for profiles and four hours for price files. Data age uses the embedded observation time. The companion reports source failures on stderr, keeps successful imports and returns a nonzero exit status for a partial refresh. Run it again later to retry failed sources.
+
+Use `[sync].saved_variables` to read your account’s SavedVariables folder directly and `[sync].app_data` for the TSM AppHelper file when they are accessible on the same computer. See the example config for paths. Read after logout or a normal reload. Local addon files supply private inventory, accounting, profession records, exact stacks and current local depth. The public feeds cover base-item prices. Native AppData adds auction counts and variants. If several untimed captures exist, pass `--inventory-hash` and, for daily planning, `--cache-hash`.
+
+[Pricing data from TradeSkillMaster](https://tradeskillmaster.com). See the [public feed documentation and usage terms](https://tradeskillmaster.com/public-data).
+
+## Offline import
+
+Place the available exports in the inbox after logout or a normal reload. The importer accepts AppData, Auctionator, CraftersJournal, Syndicator, TradeSkillMaster and optional saved Armory pages. The importer recognizes numbered download suffixes. Pass individual paths or folders to ingest. An unsupported explicit filename produces an error. A folder import ignores unrelated files. Use a separate database per account and game installation.
 
 ```sh
 forever-economy --config config.example.toml ingest

@@ -45,6 +45,7 @@ def test_selected_recipes_migration_and_public_cli(tmp_path, capsys):
             assert first["skills"][name]["level"] is None and first["skills"][name]["issue"]
         assert not recipe_book(db, SCOPE, "Second")["skills"]
         for t in (
+            "public_sources",
             "profession_skills",
             "daily_runs",
             "activity",

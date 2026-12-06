@@ -96,3 +96,12 @@ mail = 2
 craft = 3
 de = 4
 sell = 2
+
+# Used only by the optional forever-sync companion for US Normal-Horde.
+[sync]
+armory = false
+prices = false
+realm = "PvE"
+# Optional direct paths, relative to this file or absolute. Read after logout or reload.
+# saved_variables = 'D:\Games\WoW\_forever_\WTF\Account\EXAMPLE\SavedVariables'
+# app_data = 'D:\Games\WoW\_forever_\Interface\AddOns\TradeSkillMaster_AppHelper\AppData.lua'

@@ -19,6 +19,7 @@ from .lots import observed_lots
 from .lua import DataError
 from .ownership import recipe_evidence
 from .performance import ACTIVITIES, performance, record_activity
+from .public_prices import CREDIT
 from .recipes import recipe_book
 from .reports import markdown, md_table, report, resale_markdown, rows, vendor_markdown
 from .resale import resale_plan
@@ -154,6 +155,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(record_activity(db, args.start, args.minutes, args.activity))
                 return 0
             db.execute("BEGIN IMMEDIATE" if save_run else "BEGIN")
+            if (
+                args.format == "markdown"
+                and args.command
+                in {
+                    "opportunities",
+                    "holdings",
+                    "mail-queue",
+                    "craft-cost",
+                    "disenchant",
+                }
+                and db.execute(
+                    "SELECT 1 FROM snapshots WHERE dataset LIKE 'Public AUCTIONDB_%' LIMIT 1"
+                ).fetchone()
+            ):
+                print(CREDIT + "\n")
             if args.command == "daily-run":
                 if args.run_id:
                     saved = db.execute(

@@ -295,6 +295,7 @@ def test_v7_revalidates_legacy_profiles_without_discarding_old_observations(tmp_
     )
     digest = hashlib.sha256(raw).hexdigest()
     with closing(connect(path)) as db:
+        db.execute("drop table public_sources")
         db.execute("drop table profession_skills")
         db.execute("pragma user_version=6")
         db.execute(
@@ -319,6 +320,7 @@ def test_v7_migration_failure_rolls_back_schema_and_preserves_archive(tmp_path):
     path = tmp_path / "db"
     with closing(connect(path)) as db:
         import_file(db, FIXTURES / "TradeSkillMaster.lua")
+        db.execute("drop table public_sources")
         db.execute("drop table profession_skills")
         db.execute("pragma user_version=6")
         db.commit()
@@ -339,4 +341,4 @@ def test_v7_migration_failure_rolls_back_schema_and_preserves_archive(tmp_path):
             == (FIXTURES / "TradeSkillMaster.lua").read_bytes()
         )
     with closing(connect(path)) as db:
-        assert db.execute("pragma user_version").fetchone()[0] == 7
+        assert db.execute("pragma user_version").fetchone()[0] == 8

@@ -14,6 +14,7 @@ from .fields import epoch_seconds, integer
 from .holdings import holdings
 from .lua import DataError
 from .market import BASE_ITEM
+from .public_prices import CREDIT
 from .recipes import recipe_book
 from .resale import resale_plan
 from .vendor import vendor_plan
@@ -560,6 +561,8 @@ def daily_markdown(plan: dict[str, Any]) -> str:
         f"{stamp(plan['as_of'])}. {plan['minutes_used']} of {plan['minutes_available']} minutes allocated. Reserved capital {plan['capital_reserved']}c.",
         "",
     ]
+    if CREDIT in json.dumps(plan):
+        lines.extend([CREDIT, ""])
     if not plan["queue"]:
         lines.extend(["No qualifying actions.", ""])
     for job in plan["queue"]:

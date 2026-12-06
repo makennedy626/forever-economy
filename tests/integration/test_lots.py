@@ -20,6 +20,7 @@ def test_migration_backfills_historical_lots_and_preserves_duplicate_detection(t
         expected = observed_lots(db, "test-Horde", 100)
         assert expected["lots"] == [dict(stack=1, buyout=17, listings=7)]
         for table in (
+            "public_sources",
             "profession_skills",
             "daily_runs",
             "activity",

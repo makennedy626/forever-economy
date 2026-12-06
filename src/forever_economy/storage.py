@@ -32,6 +32,7 @@ def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
             "005_activity.sql",
             "006_daily_runs.sql",
             "007_profession_skills.sql",
+            "008_public_sources.sql",
         )
         if not 0 <= version <= len(migrations):
             raise DataError(f"unsupported database version {version}")

@@ -93,3 +93,9 @@ Price competition after a proposed resale purchase is measured in units up to th
 Schema v7 indexes the TSM character's observed skill and cap from each archived export. Every costed step reports room under the observed cap. A skill of 14/15 leaves room for one point in that saved state. The chance of gaining that point on the next craft remains unknown. Skill progression carries no copper value in profit, personal-use savings, or daily ranking.
 
 Armory parser revision 2 rechecks archived profiles on upgrade. A failed check preserves the original bytes and prior normalized observation under “Unverified legacy profile” and excludes it from identity and Enchanting joins. A profession used to assess eligibility must match the selected local ruleset and faction. Journal and Syndicator use distinct native realm labels, so their mapping remains explicit in configuration.
+
+### Public refresh companion
+
+The user requested automatic public collection. Only the separate forever-sync entry point initiates network requests. Each run uses fixed HTTPS endpoints, anonymous requests, response limits and conditional validators. Schema v8 keeps a local URL, source hash, last successful check and HTTP validators. Serialize each provider check and cache update in a single write transaction. A failed response leaves the previous accepted capture intact. An identical character object at the same profile epoch reuses the earlier observation even if website markup changed.
+
+Store public TSM captures under distinct dataset names. For each metric group, choose the newest eligible observation by embedded time, preferring native AppData on equal timestamps for its additional variant and quantity coverage. Same-provider ambiguity still blocks selection. Public prices cannot supply a purchasable lot, validate a variant or refresh the local Journal scan. Store scan time separately from cache validation time. Cached data can exceed a decision policy’s maximum age.
